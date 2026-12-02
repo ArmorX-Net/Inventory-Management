@@ -321,30 +321,36 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var lowRows = lows.map(function (n) {
       var need = Math.max(20, Math.ceil((n.cap - onHand(n.id)) / 20) * 20);
       var st = status(n);
-      return '<tr><td><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + '</td><td><code>' + esc(n.pick) + '</code></td><td>' + onHand(n.id) + '</td><td>' + (n.perDay || '—') + '</td><td><span class="pill ' + (st === 'out' ? 'p-bad">Out' : 'p-warn">Low') + '</span></td><td><button class="btn" data-make="' + n.id + '" data-qty="' + need + '">Make ' + need + '</button></td></tr>';
+      return '<tr><td><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + '</td><td><code>' + esc(n.pick) + '</code></td><td>' + onHand(n.id) + '</td><td><span class="pill ' + (st === 'out' ? 'p-bad">Out' : 'p-warn">Low') + '</span></td><td>' + (canOrders() ? '<button class="btn" data-make="' + n.id + '" data-qty="' + need + '">Make ' + need + '</button>' : '') + '</td></tr>';
     }).join('');
     var perWorker = {}, today = woDaysAgo(0); // work order steps done today, per person (from the sheet)
     (woState().daily || []).forEach(function (r) { if (r.day !== today || !r.done) return; var p = perWorker[r.who] = perWorker[r.who] || { name: r.name || wname(r.who), steps: {}, n: 0 }; p.steps[r.step] = (p.steps[r.step] || 0) + r.done; p.n += r.done; });
     var wRows = Object.keys(perWorker).sort(function (a, b) { return perWorker[b].n - perWorker[a].n; }).map(function (id) { var p = perWorker[id]; return '<tr><td>' + esc(p.name) + '</td><td class="muted small">' + esc(Object.keys(p.steps).map(function (k) { return p.steps[k] + ' ' + k; }).join(', ')) + '</td><td>' + p.n + '</td></tr>'; }).join('') || '<tr><td colspan="3" class="muted">No work order steps done yet today.</td></tr>';
-    h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Today at a glance</h2><div class="row">' + checkBtn('chkD') + '<a class="btn primary" href="#orders">New work order</a><a class="btn dark" href="#scan">Open scan station</a></div></div>' +
-      '<div class="grid">' +
+    h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Today at a glance</h2><div class="row">' + checkBtn('chkD') + '<a class="btn primary" href="#orders">New work order</a><a class="btn dark dash-scan" href="#scan">Open scan station</a></div></div>' +
+      pickCard() + woWaitNote() +
+      '<div class="grid kpis">' +
       kpi(total.toLocaleString(), 'Doornets on racks', '') + kpi(out, 'Nets out of stock', out ? 'bad' : 'ok') + kpi(low, 'Below refill level', low ? 'warn' : 'ok') +
       kpi(open.length + ' · ' + inProd, 'Work orders · nets in production', open.some(woLate) ? 'warn' : '') + kpi(inToday, 'In today (rack-in + returns)', '') + kpi(outToday, 'Out today (orders + FBA)', '') + '</div>' +
-      countCard() + pickCard() + woWaitNote() +
+      countCard() +
       woBoard() + woApartCard() + (Object.values(S.batches).some(function (b) { return b.stage < 6; }) ? '<div class="card"><h3>Older batch labels</h3><div class="tablewrap" style="border:none"><div class="board">' + cols + '</div></div></div>' : '') +
-      '<div class="grid2"><div class="card"><h3>Needs attention</h3><div class="tablewrap"><table><thead><tr><th>Net</th><th>Rack</th><th>On hand</th><th>Sells/day</th><th></th><th></th></tr></thead><tbody>' + (lowRows || '<tr><td colspan="6" class="muted">Everything is above its refill level.</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="grid2"><div class="card"><h3>Needs attention</h3><div class="tablewrap"><table><thead><tr><th>Net</th><th>Rack</th><th>On hand</th><th></th><th></th></tr></thead><tbody>' + (lowRows || '<tr><td colspan="5" class="muted">Everything is above its refill level.</td></tr>') + '</tbody></table></div></div>' +
       '<div class="card"><h3><a href="#production">Work order steps done today</a></h3><div class="tablewrap"><table><thead><tr><th>Name</th><th>Steps</th><th>Nets</th></tr></thead><tbody>' + wRows + '</tbody></table></div>' +
       '<h3>Last scans</h3><div class="tablewrap"><table><tbody>' + S.log.slice(0, 8).map(logRow).join('') + '</tbody></table></div></div></div>');
-    app.querySelectorAll('[data-make]').forEach(function (b) { b.onclick = function () { location.hash = '#batches'; setTimeout(function () { prefill(b.dataset.make, b.dataset.qty); }, 30); }; });
+    app.querySelectorAll('[data-make]').forEach(function (b) { b.onclick = function () { // owner 2 Dec 2026: a new work order for that net (was the old batch page)
+      var n = BY_ID[b.dataset.make], q = b.dataset.qty;
+      afterRoute = { k: 'orders', f: function () { var sz = document.getElementById('woSize'), c = document.getElementById('woCol'), qq = document.getElementById('woQty'); if (!sz) return; sz.value = n.size; c.value = n.color; qq.value = q; qq.focus(); if (qq.scrollIntoView) qq.scrollIntoView({ block: 'center' }); } };
+      location.hash = '#orders'; }; });
     app.querySelectorAll('[data-wo]').forEach(function (d) { d.onclick = function () { showBatch(d.dataset.wo); }; });
   }
-  function pickCard() { // today's pick lists for the manager: how far each is, and who said picking is done
+  function pickCard() { // today's pick lists for the manager: the open ones, how far each is, and who said picking is done
     var lists = shownPicks(); if (!lists.length) return '';
-    return '<div class="card"><h3><a href="#pick">Pick lists</a></h3><div class="small pl-dash">' + lists.map(function (p) {
+    var open = lists.filter(function (p) { return p.state !== 'done'; }), fin = lists.length - open.length;
+    return '<div class="card"><h3><a href="#pick">Pick lists</a></h3><div class="small pl-dash">' + open.map(function (p) {
       var m = pickSum(p);
       return '<div><b>' + esc(pickTitle(p)) + '</b> · ' + m.got + ' of ' + m.all + ' picked · ' + doneLine(p) + '</div>';
-    }).join('') + '</div></div>';
+    }).join('') + (fin ? '<div class="muted">' + fin + ' finished today.</div>' : '') + '</div></div>';
   }
+
   function kpi(n, l, cls) { return '<div class="card kpi ' + cls + '"><span class="n">' + n + '</span><span class="l">' + esc(l) + '</span></div>'; }
   function logRow(e) {
     var n = BY_ID[e.net];
@@ -422,13 +428,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       '<div class="who-row"><div class="who">Scanning as <span class="name" id="who">—</span><span class="muted small" id="whoRole"></span></div>' +
       '<div class="small who-not">Not you? <a href="#" id="soLink">Sign out</a></div></div>' +
       '<div class="acts" id="acts"></div>' +
-      '<div class="cfm-tg"><label><input type="checkbox" id="cfmTg"' + (checkOn() ? ' checked' : '') + '><span class="tg"></span><span>Check before saving</span></label>' + tipBtn('CHECK') + '</div>' +
       '<button type="button" class="btn camBtn" id="camBtn">Scan with camera</button>' +
       '<div class="chk-w">' + checkBtn('chkS') + tipBtn('LOOK') + '</div>' +
       '<div class="prompt" id="prompt"></div>' +
       '<input id="scanIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Scan or type a code…" aria-label="Scan input">' +
       '<div class="feedback" id="fb" role="status">Ready.</div>' +
       '<div id="adjust"></div><div id="qbar"></div><div id="undoBar"></div>' +
+      '<div class="cfm-tg"><label><input type="checkbox" id="cfmTg"' + (checkOn() ? ' checked' : '') + '><span class="tg"></span><span>Check before saving</span></label>' + tipBtn('CHECK') + '</div>' +
       '<div class="small sb-hint">' + (TOUCH ? 'Tap <b>IN</b> or <b>OUT</b>. Or tap <b>Scan with camera</b> and point at a shelf label.' : 'Keep this box selected. The scanner types the code and presses Enter. You can also type a code and press Enter.') + '</div></div>' +
       (can('Manager') ? '<details class="card"' + (TOUCH ? '' : ' open') + '><summary><h3 style="display:inline">Test without a scanner</h3></summary><div class="small muted">Tap a code to send it as if it were scanned.</div>' +
       '<div class="small"><b>1 · Worker badge</b></div><div class="sim" id="simW"></div>' +
@@ -961,7 +967,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         (pa.size ? '<div class="pa-step">' + esc(pa.size.replace('x', ' × ')) + ' · which color?</div><div class="pa-cols">' +
           NETS.filter(function (n) { return n.size === pa.size; }).map(function (n) { return '<button type="button" class="act pa-col" data-pa-net="' + n.id + '"><span class="sw sw-' + n.color + '"></span>' + esc(n.color) + '</button>'; }).join('') +
           '</div><button type="button" class="act ghost" data-pa-back="1">Other size</button>'
-        : '<label class="pa-step" for="paSize">Size of the net in your hand</label><input id="paSize" class="pa-in" inputmode="numeric" autocomplete="off" placeholder="type e.g. 210 90"><div class="pa-sizes" id="paList"></div>') + '</div>';
+        : '<label class="pa-step" for="paSize">Size of the net in your hand</label><input id="paSize" class="pa-in" inputmode="numeric" autocomplete="off" placeholder="type e.g. 210 90"><div class="pa-sizes" id="paList"></div>' + (paOut() ? pickToDo() : '')) + '</div>';
       var inp = document.getElementById('paSize');
       if (inp) {
         var list = function () {
@@ -1005,6 +1011,12 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       if (!TOUCH) refocus();
     };
   }
+  function pickToDo() { // OUT (owner 2 Dec 2026): the nets still to pick on open lists, in walking order. Tap one = size and colour filled in.
+    var left = {}; allPicks().forEach(function (p) { if (p.state === 'done') return; Object.keys(p.lines).forEach(function (id) { var l = p.lines[id], k = Math.max(0, l.qty - l.picked); if (k && BY_ID[id]) left[id] = (left[id] || 0) + k; }); });
+    var ids = Object.keys(left).map(function (id) { return BY_ID[id]; }).sort(function (a, b) { return sideOrder(a.pick, b.pick) || COLORS.indexOf(a.color) - COLORS.indexOf(b.color); });
+    if (!ids.length) return '';
+    return '<div class="pa-step">Or tap a net on the pick list</div><div class="pa-todo">' + ids.map(function (n) { return '<button type="button" class="act pa-todo-b" data-pa-net="' + n.id + '"><span><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n).replace('x', ' × ')) + '</span><span><b>' + left[n.id] + '</b> · ' + esc(n.pick) + '</span></button>'; }).join('') + '</div>';
+  }
   function stepIt(b, d, min) { var i = b.parentNode.querySelector('input'); if (!i) return; i.value = Math.max(min, (parseInt(i.value, 10) || 0) + d); i.dispatchEvent(new Event('input', { bubbles: true })); }
   // top of the rack (owner 22 Nov 2026): full boxes of 25 (any number of them) or a part box (any count). OUT can take a part box by its count.
   function topBlock(out, t) {
@@ -1034,10 +1046,12 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   var ODD_BOX = 60, ODD_TOP = 1000; // "Are you sure?" above these (never a limit): more than 2 full boxes' worth in a shelf box (60 if not known), or 1000 nets on top in one go
   function oddBox(q, cap) { return q > (cap ? 2 * cap : ODD_BOX) ? '<b>' + q + '</b> is a lot for one box' + (cap ? ' (a full box holds ' + cap + ')' : '') + '.' : ''; }
   function partsOps(list, ops) { var p = list.slice(); (ops.del || []).forEach(function (x) { var i = p.indexOf(x); if (i >= 0) p.splice(i, 1); }); return p.concat(ops.add || []); }
-  function paAdd(q, kind) {
+  function paAdd(q, kind, src) {
     var n = BY_ID[sess.pa.net]; if (!n || !(q > 0)) return;
     kind = kind || 'box';
     if (paOut()) { paTake(q, kind); return; }
+    if (kind === 'box' && !src && inAsk(n, q)) return; // owner 2 Dec 2026: from the top, new stock, or a work order?
+    if (src === 'top') { paMoveTop(n, sess.pa.box, q); return; }
     if (kind === 'partbox') kind = 'part';
     var top = kind !== 'box', loc = top ? FLOOR2 : sess.pa.box, nets = kind === 'full' ? q * TOP_BOX : q, cap = top ? 0 : boxCap(loc, n.id), was = counted(loc, n.id);
     var t0 = topOf(n.id), t1 = topSplit(t0.q + (top ? nets : 0), t0.kept.concat(kind === 'part' ? [q] : []));
@@ -1045,6 +1059,58 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     check({ title: 'IN · ' + netLabel(n), what: top ? (kind === 'full' ? q + ' full box' + (q > 1 ? 'es' : '') + ' (' + nets + ' nets) on top of the rack' : 'a part box of ' + q + ' on top of the rack') : nets + ' into box ' + loc,
       rows: [[top ? 'Top of rack' : 'Box ' + loc, top ? topText(t0) : was, top ? topText(t1) : was + nets], ['Total in stock', onHand(n.id), onHand(n.id) + nets]],
       warn: warn, sure: kind === 'full' ? q + ' full boxes' : String(q) }, function () { paPut(n, loc, nets, kind === 'part' ? q : 0, kind === 'full' ? q : 0); });
+  }
+  // IN into a rack box (owner 2 Dec 2026): where did the nets come from? Asked only when there is more than one place they can come
+  // from: the top of the racks (nets move, the total stays), new stock (the total goes up), or a work order (scan its net label).
+  function woRackWait(id) { // nets of this size and colour packed and waiting for rack-in, or at Packing
+    var r = 0, p = 0; woOpen().forEach(function (o) { if (woApart(o.purpose)) return; woNetList(o).forEach(function (x) { if (woNetId(o, x) !== id) return; var nx = woNext(x, o); if (nx && nx.act === 'RACKIN') r++; else if (x.step === WO_RACK - 1) p++; }); });
+    return { rack: r, packing: p };
+  }
+  function inAsk(n, q) {
+    if (!sheetV16()) return false;
+    var t = topOf(n.id), w = woRackWait(n.id), adj = document.getElementById('adjust');
+    if (!adj || (!t.q && !w.rack && !w.packing)) return false;
+    sess.await = 'insrc'; paint();
+    adj.innerHTML = '<div class="pa pa-card"><div class="pa-net"><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n).replace('x', ' × ')) + '<span class="pa-tot">+' + q + ' into ' + esc(sess.pa.box) + '</span></div>' +
+      '<div class="pa-step">Where are these ' + q + ' nets from? ' + tipBtn('INSRC') + '</div><div class="acts-g insrc">' +
+      (t.q ? '<button type="button" class="act" data-src="top"' + (t.q < q ? ' disabled' : '') + '>From the top of the racks<small>On top: ' + esc(topText(t)) + (t.q < q ? ' · not enough' : '') + '</small></button>' : '') +
+      '<button type="button" class="act" data-src="new">New stock<small>Adds ' + q + ' to the total</small></button>' +
+      (w.rack || w.packing ? '<button type="button" class="act" data-src="wo">From a work order<small>' + (w.rack ? w.rack + ' packed, waiting for the rack' : w.packing + ' at Packing') + '</small></button>' : '') +
+      '<button type="button" class="act ghost" data-src="">Back</button></div></div>';
+    fb('Where are these nets from? Tap one.', 'ok'); showOnPhone('adjust');
+    adj.onclick = function (e) {
+      var b = e.target.closest('[data-src]'); if (!b || b.disabled) return; e.stopPropagation(); var k = b.dataset.src;
+      sess.await = 'paqty';
+      if (!k) { paDraw(); return; }
+      if (k === 'wo') { sess.pa = { net: null, box: null, size: null, last: n.id }; sess.await = 'pasize'; paDraw(); fb('Work order nets: scan the <b>net label</b> (WOMQD…) on each net. The app shows the box, then scan the box. That puts it in stock.', 'ok'); return; }
+      paAdd(q, 'box', k);
+      if (!TOUCH) refocus();
+    };
+    return true;
+  }
+  function topTakeOps(t0, q) { // which boxes on top a take of q nets uses: a part box of that count, full boxes, or a box opened
+    var ops = { add: [], del: [] }, r = q % TOP_BOX, f = (q - r) / TOP_BOX, pp = t0.parts.slice().sort(function (a, b) { return a - b; });
+    if (pp.indexOf(q) >= 0) { ops.del = [q]; return ops; }
+    if (f > t0.full) return ops; // more than the full boxes: the numbers fit themselves
+    if (!r) return ops;
+    var big = pp.filter(function (p) { return p > r; })[0];
+    if (pp.indexOf(r) >= 0) ops.del = [r]; else if (big) { ops.del = [big]; ops.add = [big - r]; } else if (t0.full > f) ops.add = [TOP_BOX - r];
+    return ops;
+  }
+  function paMoveTop(n, loc, q) { // IN from the top of the racks: the box goes up, the top goes down, the total stays the same
+    var t0 = topOf(n.id), ops = topTakeOps(t0, q), t1 = topSplit(Math.max(0, t0.q - q), partsOps(t0.kept, ops)), was = counted(loc, n.id);
+    check({ title: 'IN · ' + netLabel(n), what: q + ' from the top of the racks into box ' + loc, rows: [['Box ' + loc, was, was + q], ['Top of rack', topText(t0), topText(t1)], ['Total in stock', onHand(n.id), onHand(n.id)]], warn: oddBox(q, boxCap(loc, n.id)), sure: String(q) }, function () {
+      var bk = countKey(loc, n.id), prev = clone(S.shelf[bk] || null), own = BOXES[loc] && BOXES[loc].kind === 'own', pbx = isEmpty(loc) ? snapBoxes([loc]) : {};
+      S.shelf[bk] = { box: loc, net: n.id, qty: was + q, at: now(), by: sess.emp };
+      var tk = countKey(FLOOR2, n.id), tr = S.shelf[tk]; if (tr) { tr.qty = Math.max(0, Number(tr.qty) - q); tr.parts = fitParts(partsOps(t0.kept, ops), tr.qty); tr.at = now(); tr.by = sess.emp; }
+      if (isEmpty(loc)) setBox(loc, { state: 'full', net: own ? n.id : '', wo: '', made: null });
+      var ev = addLog({ type: 'MOVE', who: sess.emp, net: n.id, qty: q, from: FLOOR2, loc: loc, boxNet: own ? n.id : '', partAdd: ops.add, partDel: ops.del, note: 'IN from the top of the racks: ' + q + ' into ' + loc + ' (top now ' + topText(topOf(n.id)) + ', ' + onHand(n.id) + ' in total)' });
+      var pa = {}; pa[bk] = { add: q, drop: !prev }; pa[tk] = { add: -q, drop: false }; var tp = {}; tp[n.id] = { add: ops.del, del: ops.add };
+      remember(ev, { stock: {}, putAdd: pa, boxes: pbx, topParts: tp }); save();
+      fb('Moved <b>' + q + '</b> ' + esc(netLabel(n)) + ' from the top into <b>' + esc(loc) + '</b>. Now ' + (was + q) + ' there; on top ' + esc(topText(topOf(n.id))) + '. Total stays ' + onHand(n.id) + '. <b>Next net:</b> type its size.', 'ok');
+      sess.pa = { net: null, box: null, size: null, last: n.id }; sess.await = 'pasize'; sess.net = null;
+      paDraw();
+    });
   }
   function paPut(n, loc, q, part, fullN) { // IN saved: stock and the box (or top) go up now
     var top = loc === FLOOR2, key = countKey(loc, n.id), prev = clone(S.shelf[key] || null), was = prev ? Number(prev.qty) : 0, tot = was + q;
@@ -1255,17 +1321,21 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
 
   // ---------- stock ----------
   function walkSorted() { return NETS.slice().sort(function (a, b) { return sideOrder(a.pick, b.pick) || COLORS.indexOf(a.color) - COLORS.indexOf(b.color); }); }
+  var xlOpen = false; // the Excel card on the Stock page stays open once opened
+  var stockF = 'all'; // Stock page filter (owner 2 Dec 2026): all, low, out, not in a box
   function viewStock() {
     h('<div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Stock</h2><div class="row" style="align-items:flex-end"><label class="f">Search size, color or rack<input id="q" placeholder="e.g. 210x100, Grey, AR-C1"></label><button class="btn" id="cntPrint">Print count sheet</button><button class="btn primary" id="cntMode">Enter counts</button></div></div>' +
       woApartCard() + '<div class="card" id="bcCard"></div>' +
       '<div class="card" id="mvCard" hidden></div>' +
-      '<div class="card" id="xlCard"></div>' +
+      '<details class="card xl-fold" id="xlFold"' + (xlOpen ? ' open' : '') + '><summary><b>Excel: download and upload</b></summary><div id="xlCard"></div></details>' +
+      '<div class="row st-f">' + [['all', 'All'], ['low', 'Low'], ['out', 'Out'], ['nobox', 'Not in a box']].map(function (f) { return '<button type="button" class="btn' + (stockF === f[0] ? ' primary' : '') + '" data-stf="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '<span class="small muted" id="stN"></span></div>' +
       '<div class="note small" id="cntHelp" hidden>Count mode. Type what you counted in the boxes and on top of the racks. Only rows you fill in are saved, as COUNT scans with your name. Leave a row empty to keep it as it is. If any count is different from the system, pick a reason before saving.</div>' +
       '<div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div><div class="row" id="cntBar" hidden style="justify-content:flex-end;align-items:flex-end;margin-top:8px"><span class="small muted" id="cntMsg"></span>' + reasonSelect('cntWhy') + '<button class="btn" id="cntCancel">Cancel</button><button class="btn primary" id="cntSave">Save counts</button></div>');
     var counting = false;
     function draw() {
       var q = document.getElementById('q').value.trim().toLowerCase();
-      var list = walkSorted().filter(function (n) { return !q || (n.size + ' ' + n.color + ' ' + n.home + ' ' + n.skus).toLowerCase().indexOf(q) >= 0; });
+      var list = walkSorted().filter(function (n) { return (!q || (n.size + ' ' + n.color + ' ' + n.home + ' ' + n.skus).toLowerCase().indexOf(q) >= 0) && (counting || stockF === 'all' || (stockF === 'nobox' ? onHand(n.id) - inBoxes(n.id) - topOf(n.id).q > 0 : stockF === 'out' ? status(n) === 'out' : status(n) !== 'ok')); });
+      var sn = document.getElementById('stN'); if (sn) sn.textContent = list.length + ' nets';
       document.getElementById('th').innerHTML = counting ? '<tr><th>Pick box</th><th>Net</th><th>In system</th><th>Counted in boxes</th><th>Counted on top</th><th>New total</th></tr>'
         : '<tr><th>Net</th><th>Rack location</th><th>In total</th><th>Rack space</th><th>Refill at</th><th>Sells / day</th><th>Days left</th><th>Status</th><th>Amazon SKUs</th></tr>';
       document.getElementById('tb').innerHTML = list.map(function (n) {
@@ -1280,6 +1350,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         }; });
       });
     }
+    var xf = document.getElementById('xlFold'); xf.ontoggle = function () { xlOpen = xf.open; };
+    app.querySelectorAll('[data-stf]').forEach(function (b) { b.onclick = function () { stockF = b.dataset.stf; app.querySelectorAll('[data-stf]').forEach(function (x) { x.classList.toggle('primary', x === b); }); draw(); }; });
     function setMode(on) { counting = on; ['cntHelp', 'cntBar'].forEach(function (id) { document.getElementById(id).hidden = !on; }); document.getElementById('cntMode').hidden = on; draw(); }
     document.getElementById('cntMode').onclick = function () { setMode(true); };
     document.getElementById('cntCancel').onclick = function () { setMode(false); };
@@ -1361,14 +1433,25 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     el.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center"><h3>Box recount ' + tipBtn('RECOUNT') + '</h3>' + (rows.length ? '<button class="btn" id="bcOpen">' + (open ? 'Hide' : 'Review and apply') + '</button>' : '') + '</div>' +
       '<div class="small">' + (rows.length ? '<b>' + p.done + ' of ' + p.total + '</b> boxes counted' + (p.floor ? ', ' + p.floor + ' nets on top of the racks' : '') + '. Counts change stock only when you press Apply.' : 'No box recounts yet. On a phone: Scan station → <b>Box recount</b> (managers), scan each shelf label and type how many are in it. Scan <b>TOP</b> for the top of the racks.') + '</div>' +
       (open ? '<details class="small"' + (left.length && left.length <= 40 ? ' open' : '') + '><summary>' + left.length + ' boxes not counted yet</summary><div class="mono">' + (left.map(esc).join(' ') || 'none') + '</div></details>' +
-        '<div class="tablewrap"><table><thead><tr><th>Net</th><th>In system</th><th>Boxes</th><th>On top</th><th>New total</th><th>Change</th></tr></thead><tbody>' +
-        ready.map(function (x) { var d = x.total - onHand(x.n.id), fc = S.counts[countKey(FLOOR2, x.n.id)]; return '<tr><td><span class="sw sw-' + x.n.color + '"></span>' + esc(netLabel(x.n)) + '</td><td>' + onHand(x.n.id) + '</td><td>' + x.racks + '</td><td>' + (x.fl ? x.floor + (fc && x.floor ? ' <span class="small muted">' + esc(topText(topSplit(x.floor, fc.parts), true)) + '</span>' : '') : '<span class="muted">not counted = 0</span>') + '</td><td><b>' + x.total + '</b></td><td>' + (d ? '<b>' + (d > 0 ? '+' : '') + d + '</b>' : '<span class="muted">same</span>') + '</td></tr>'; }).join('') +
-        (part.length ? '<tr><td colspan="6" class="small"><b>Not applied yet (' + part.length + ' nets), boxes still to count:</b> ' + part.map(function (x) { return esc(netLabel(x.n)) + ' <code>' + esc(x.missing.join(' ')) + '</code>'; }).join(' · ') + '</td></tr>' : '') +
+        '<div class="tablewrap"><table><thead><tr><th>Net</th><th>In system</th><th>Boxes</th><th>On top</th><th>New total</th><th>Change</th><th></th></tr></thead><tbody>' +
+        ready.map(function (x) { var d = x.total - onHand(x.n.id), fc = S.counts[countKey(FLOOR2, x.n.id)]; return '<tr><td><span class="sw sw-' + x.n.color + '"></span>' + esc(netLabel(x.n)) + '</td><td>' + onHand(x.n.id) + '</td><td>' + x.racks + '</td><td>' + (x.fl ? x.floor + (fc && x.floor ? ' <span class="small muted">' + esc(topText(topSplit(x.floor, fc.parts), true)) + '</span>' : '') : '<span class="muted">not counted = 0</span>') + '</td><td><b>' + x.total + '</b></td><td>' + (d ? '<b>' + (d > 0 ? '+' : '') + d + '</b>' : '<span class="muted">same</span>') + '</td><td>' + rmBtn(x.n) + '</td></tr>'; }).join('') +
+        (part.length ? '<tr><td colspan="7" class="small"><b>Not applied yet (' + part.length + ' nets), boxes still to count:</b> ' + part.map(function (x) { return esc(netLabel(x.n)) + ' <code>' + esc(x.missing.join(' ')) + '</code> ' + rmBtn(x.n); }).join(' · ') + '</td></tr>' : '') +
         '</tbody></table></div><div class="small muted">A net is applied when all its boxes are counted. Its count on top of the racks is added if one was entered, otherwise it counts as 0 on top. Boxes counted 0 are marked empty and go on the refill list. Part-full boxes are fine: the app keeps one total per net.</div>' +
         '<div class="row" style="justify-content:flex-end;align-items:flex-end"><span class="small muted" id="bcMsg"></span>' + (diff.length ? reasonSelect('bcWhy') : '') + '<button class="btn primary" id="bcApply"' + (ready.length ? '' : ' disabled') + '>Apply ' + ready.length + ' counts</button></div>' : '');
     var ob = document.getElementById('bcOpen'); if (ob) ob.onclick = function () { drawBoxCount(!open); };
+    el.querySelectorAll('[data-bcrm]').forEach(function (b) { b.onclick = function () { // owner 2 Dec 2026: drop one net's waiting counts before Apply
+      var n = BY_ID[b.dataset.bcrm], msg = document.getElementById('bcMsg');
+      if (sheetOn() && !sheetV16()) { msg.textContent = 'Removing a count needs the Google Sheet script version ' + PICK3_V + '. Scan that box again with the right number.'; return; }
+      var keys = Object.keys(S.counts).filter(function (k) { return S.counts[k].net === n.id; });
+      askSure(msg, { what: 'Remove the waiting recount of <b>' + esc(netLabel(n)) + '</b> (' + keys.map(function (k) { var c = S.counts[k]; return (c.box === FLOOR2 ? 'top' : c.box) + ': ' + c.qty; }).join(', ') + ')? Stock does not change.', reasons: ['Counted wrong', 'Test'], acts: [['rm', 'Remove', true]] }, function (k, reason) {
+        keys.forEach(function (k) { delete S.counts[k]; });
+        addLog({ type: 'COUNTDROP', who: sess.emp, net: n.id, keys: keys, reason: reason, note: 'Box recount removed: ' + netLabel(n) + ' · reason: ' + reason });
+        S.undo = null; save(); toast('Recount of ' + netLabel(n) + ' removed.'); drawBoxCount(true);
+      });
+    }; });
     var ab = document.getElementById('bcApply'); if (ab) ab.onclick = function () { applyBoxCount(ready, diff.length ? readReason('bcWhy') : '', diff.length); };
   }
+  function rmBtn(n) { return '<button type="button" class="linkbtn" data-bcrm="' + n.id + '">Remove</button>'; }
   function applyBoxCount(ready, why, ndiff) {
     var msg = document.getElementById('bcMsg'), who = sess.emp || S.settings.me;
     if (!who) { msg.textContent = 'Sign in first, so the counts carry your name.'; return; }
@@ -1592,10 +1675,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     printLabels([el.firstChild], 'A4P');
   }
   function viewPick() {
-    h('<h2>Pick list</h2><div class="note small">Paste today\'s self-ship orders (Easyship, Seller Flex, website): one line per order item, with the SKU (or size and color, e.g. "210x100 Black") and the quantity. Copying the SKU and Quantity columns from the Amazon order report works. The list comes back in walking order: AR → AL → BR → BL → CR → CL → DR → DL. It checks what is in the boxes on the racks, because pickers never pick from the top.</div>' +
-      '<div id="pOpen"></div>' +
-      '<h3>New pick list</h3><textarea id="pIn" rows="8" style="width:100%;font-family:var(--f-mono);padding:8px;border:1px solid var(--line);border-radius:2px;background:var(--surface);color:var(--ink)" placeholder="MQDR-210x100-BK\t2&#10;MQ-DR-205x90-GR\t1&#10;200x100 Brown 1"></textarea>' +
-      '<div class="row"><button class="btn primary" id="pGo">Make pick list</button><button class="btn" id="pPrint" hidden>Print</button></div><div id="pOut"></div><div id="pFinal"></div>');
+    // owner 2 Dec 2026: the new list is at the top; the lists below, newest first, folded. Workers see only the lists.
+    var mgrP = can('Manager');
+    h('<h2>Pick list</h2>' + (mgrP ? '<div class="card pl-new"><h3>New pick list ' + tipBtn('PASTE') + '</h3>' +
+      '<textarea id="pIn" rows="5" class="pl-in" placeholder="Paste orders: SKU and quantity&#10;MQDR-210x100-BK\t2&#10;200x100 Brown 1"></textarea>' +
+      '<div class="row"><button class="btn primary" id="pGo">Make pick list</button><button class="btn" id="pPrint" hidden>Print</button></div><div id="pOut"></div><div id="pFinal"></div></div>' : '') +
+      '<div id="pOpen"></div>');
+    if (!mgrP) { drawOpen(); return; }
     var lastNode = null, made = null;
     function lineQty(x) { var c = made.choice[x.n.id]; return Math.max(0, Math.min(x.want, onHand(x.n.id), c === 'cut' ? x.r.rack : c === 'drop' ? 0 : x.want)); }
     // owner 2 Dec 2026: a short line first uses the top of the racks (no choice needed when the top covers it). Still short: a manager
@@ -1624,7 +1710,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
             (!s2 ? '<b>Pick ' + x.r.rack + ' from the box + ' + t + ' from the top box.</b> On top: ' + esc(topText(x.r.top)) + '.' :
               t ? '<b>Pick ' + x.r.rack + ' from the box + ' + t + ' from the top box, ' + s2 + ' short.</b>' : '<b>Pick ' + x.r.rack + ' now, ' + s2 + ' short.</b> Nothing on top of the racks.') +
             (stock < x.want ? ' Only <b>' + stock + '</b> in stock in all.' : '');
-          var prod = s2 && prodOn ? '<div class="pls-p"><div class="small"><b>Send to production</b> ' + tipBtn('SHORTPROD') + '</div>' + (sent ? '<div class="small">✓ <b>' + sent + '</b> sent to production. The label printer sees it on Work orders.</div>' :
+          var prod = s2 && prodOn ? '<div class="pls-p"><div class="small"><b>Send to production</b> ' + tipBtn('SHORTPROD') + '</div>' + (sent ? '<div class="small">✓ <b>' + sent + '</b> sent to production. The label printer sees it on Work orders. Sent by mistake? Delete it under <a href="#orders">Labels to print</a>.</div>' :
             '<div class="pls-b"><button type="button" class="btn" data-pprod="' + n.id + '|25">25 (1 box)</button><button type="button" class="btn" data-pprod="' + n.id + '|50">50 (2 boxes)</button>' +
             '<input type="number" class="pls-q" id="pq-' + n.id + '" min="1" max="' + WO_MAX + '" inputmode="numeric" placeholder="Other" aria-label="Other number"><button type="button" class="btn" data-pprod="' + n.id + '|q">Send</button></div>') +
             '<div class="small" data-pprodmsg="' + n.id + '"></div></div>' : '';
@@ -1716,50 +1802,76 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!p.doneBy) return '<span class="muted">Picking not confirmed yet.</span>';
     return '<b>✓ Picked</b> by ' + esc(wname(p.doneBy)) + ' at ' + esc(whenText(p.doneAt || p.created)) + (p.doneShort && p.doneShort.length ? ' · <b>short:</b> ' + esc(p.doneShort.join(', ')) : m.short.length ? ' · <b>short:</b> ' + esc(m.short.join(', ')) : ' · all ' + m.all + ' nets');
   }
+  var PICK3_V = 16; // Code.gs version: Picking done closes a list, a manager deletes a list at any time, undo from the Scan log, IN from the top
+  function sheetV16() { return !sheetOn() || (S.sheetV || 0) >= PICK3_V; }
+  var plFold = {}; // which lists are open on this screen (tap to open or fold)
   function drawOpen() {
     var el = document.getElementById('pOpen'); if (!el) return;
-    var lists = shownPicks(), v11 = !sheetOn() || (S.sheetV || 0) >= PICK2_V;
-    if (!lists.length) { el.innerHTML = ''; return; }
-    el.innerHTML = '<h3>Pick lists</h3>' + lists.map(function (p) {
-      var m = pickSum(p), mgr = can('Manager');
-      return '<div class="card pl-card" data-pl="' + esc(p.id) + '"><div class="row" style="justify-content:space-between;align-items:center"><h3>' + esc(pickTitle(p)) + ' · ' + (p.state === 'done' ? 'all picked' : m.got + ' of ' + m.all + ' picked') + '</h3>' +
-        '<span class="small muted">' + (p.off === false ? 'stock comes off when picked' : 'off stock at Final') + (p.by ? ' · ' + esc(wname(p.by)) : '') + '</span></div>' +
+    var lists = shownPicks(), v11 = !sheetOn() || (S.sheetV || 0) >= PICK2_V, mgr = can('Manager');
+    if (!lists.length) { el.innerHTML = mgr ? '' : '<div class="note small">No pick list yet. The manager makes it.</div>'; return; }
+    var open = lists.filter(function (p) { return p.state !== 'done' || !p.doneBy; }), done = lists.filter(function (p) { return p.state === 'done' && p.doneBy; }); // a list is finished when it is all picked and the picker said so
+    if (open.length && plFold[open[0].id] == null) plFold[open[0].id] = true; // the newest list starts open
+    function card(p) {
+      var m = pickSum(p), isOpen = !!plFold[p.id];
+      return '<details class="card pl-card" data-pl="' + esc(p.id) + '"' + (isOpen ? ' open' : '') + '><summary class="pl-sum"><b>' + esc(pickTitle(p)) + '</b><span class="pl-prog' + (p.state === 'done' ? ' ok' : '') + '">' + (p.state === 'done' ? '✓ all picked' : m.got + ' of ' + m.all + ' picked') + '</span></summary>' +
+        '<div class="small muted">' + (p.off === false ? 'stock comes off when picked' : 'off stock at Final') + (p.by ? ' · ' + esc(wname(p.by)) : '') + '</div>' +
         '<div class="small pl-done">' + doneLine(p) + '</div>' +
         '<div class="row pl-acts"><button class="btn" data-plprint="' + esc(p.id) + '">Print</button>' +
         (!p.doneBy && v11 ? '<button class="btn primary" data-pldone="' + esc(p.id) + '">Picking done</button>' : '') +
-        (mgr && v11 && !m.got ? '<button class="btn" data-plundo="' + esc(p.id) + '">Undo Final</button>' : '') + '</div>' +
-        '<details' + (p.state === 'done' ? '' : ' open') + '><summary class="small">Lines</summary><div class="tablewrap"><table><thead><tr><th>Box</th><th>Net</th><th>To pick</th><th>Picked</th><th>Left</th>' + (mgr ? '<th></th>' : '') + '</tr></thead><tbody>' +
+        (mgr && v11 ? '<button class="btn" data-pldel="' + esc(p.id) + '">Delete list</button>' : '') + '</div>' +
+        '<div class="small" data-plmsg="' + esc(p.id) + '"></div>' +
+        '<div class="tablewrap"><table><thead><tr><th>Box</th><th>Net</th><th>To pick</th><th>Picked</th><th>Left</th>' + (mgr ? '<th></th>' : '') + '</tr></thead><tbody>' +
         m.ids.map(function (n) { var l = p.lines[n.id], left = Math.max(0, l.qty - l.picked);
           return '<tr' + (left ? '' : ' class="muted"') + '><td><b>' + esc(n.pick) + '</b></td><td><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + '</td><td>' + l.qty + '</td><td>' + l.picked + '</td><td><b>' + (left || '✓') + '</b></td>' +
-            (mgr ? '<td>' + (left ? '<button class="btn" data-plback="' + esc(p.id) + '|' + n.id + '">Not picked…</button>' : '') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div></details><div class="small" data-plmsg="' + esc(p.id) + '"></div></div>';
-    }).join('') + '<hr>';
+            (mgr ? '<td>' + (left ? '<button class="btn" data-plback="' + esc(p.id) + '|' + n.id + '">Not picked…</button>' : '') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div></details>';
+    }
+    el.innerHTML = (open.length ? '<h3>Open lists (' + open.length + ')</h3>' + open.map(card).join('') : '') +
+      (done.length ? '<details class="pl-past"' + (plFold._past ? ' open' : '') + '><summary><h3 style="display:inline">Finished today (' + done.length + ')</h3></summary>' + done.map(card).join('') + '</details>' : '');
+    el.querySelectorAll('details.pl-card').forEach(function (d) { d.ontoggle = function () { plFold[d.dataset.pl] = d.open; }; });
+    var past = el.querySelector('.pl-past'); if (past) past.ontoggle = function () { plFold._past = past.open; };
     function msgOf(id) { return el.querySelector('[data-plmsg="' + id + '"]'); }
     el.querySelectorAll('[data-plprint]').forEach(function (b) { b.onclick = function () { printPick(S.picks[b.dataset.plprint]); }; });
     el.querySelectorAll('[data-pldone]').forEach(function (b) { b.onclick = function () {
-      var p = S.picks[b.dataset.pldone], m = pickSum(p), msg = msgOf(p.id);
-      var go = function () {
-        p.doneBy = sess.emp; p.doneAt = now(); p.doneShort = m.short;
-        addLog({ type: 'PICKDONE', who: sess.emp, list: p.id, qty: m.got, short: m.short, note: pickTitle(p) + ' picked: ' + m.got + ' of ' + m.all + (m.short.length ? ' · short: ' + m.short.join(', ') : '') });
-        save(); toast(pickTitle(p) + ': picking done. The manager can see it.'); drawOpen();
+      var p = S.picks[b.dataset.pldone], m = pickSum(p), msg = msgOf(p.id), v16 = sheetV16();
+      var go = function (all) {
+        var ev = { type: 'PICKDONE', who: sess.emp, list: p.id, qty: m.got, short: all ? [] : m.short, note: pickTitle(p) + ' picked: ' + (all ? m.all + ' of ' + m.all + ' (list closed)' : m.got + ' of ' + m.all + (m.short.length ? ' · short: ' + m.short.join(', ') : '')) };
+        if (all && v16) { // close the list: every line picked; a "don't remove" list takes the nets off stock and the boxes now
+          ev.all = true; ev.lines = [];
+          m.ids.forEach(function (n) { var l = p.lines[n.id], left = Math.max(0, l.qty - l.picked); if (!left) return;
+            var from = p.off === false ? takeFromBoxes(n, Math.min(left, onHand(n.id))) : [];
+            if (p.off === false) { S.stock[n.id] = Math.max(0, onHand(n.id) - left); from.forEach(function (f) { shelfAdd(f[0], n.id, -f[1], true); }); }
+            ev.lines.push({ net: n.id, qty: left, from: from }); l.picked = l.qty; });
+          p.state = 'done'; ev.qty = m.all;
+        }
+        p.doneBy = sess.emp; p.doneAt = now(); p.doneShort = ev.short;
+        addLog(ev); S.undo = null; save(); toast(pickTitle(p) + (ev.all ? ': picking done, list closed.' : ': picking done. The manager can see it.')); drawOpen();
       };
-      if (!m.short.length) { go(); return; }
-      msg.innerHTML = '<div class="cfm light"><div class="cfm-what"><b>' + (m.all - m.got) + '</b> not picked yet: ' + esc(m.short.join(', ')) + '. Tell the manager. Done anyway?</div><div class="cfm-b"><button type="button" class="btn primary" data-plyes="1">Yes, done</button><button type="button" class="btn" data-plyes="0">Back</button></div></div>';
-      msg.querySelectorAll('[data-plyes]').forEach(function (y) { y.onclick = function () { if (y.dataset.plyes === '1') go(); else msg.innerHTML = ''; }; });
+      if (!m.short.length) { go(true); return; }
+      msg.innerHTML = '<div class="cfm light"><div class="cfm-what"><b>' + (m.all - m.got) + '</b> not ticked with OUT: ' + esc(m.short.join(', ')) + '. Did you pick them all?</div><div class="cfm-b">' +
+        (v16 ? '<button type="button" class="btn primary" data-plyes="all">Yes, all picked</button>' : '') + '<button type="button" class="btn' + (v16 ? '' : ' primary') + '" data-plyes="short">Some are missing</button><button type="button" class="btn" data-plyes="0">Back</button></div></div>';
+      msg.querySelectorAll('[data-plyes]').forEach(function (y) { y.onclick = function () { var k = y.dataset.plyes; if (k === 'all') go(true); else if (k === 'short') go(false); else msg.innerHTML = ''; }; });
     }; });
-    el.querySelectorAll('[data-plundo]').forEach(function (b) { b.onclick = function () {
-      var p = S.picks[b.dataset.plundo], m = pickSum(p), msg = msgOf(p.id);
-      if (m.got > 0) { msg.innerHTML = '<b>Pickers have already picked ' + m.got + ' from this list</b>, so it cannot be undone. Use <b>Not picked…</b> on a line, or make a new list for anything extra.'; return; }
-      msg.innerHTML = '<div class="cfm light"><div class="cfm-what">Undo ' + esc(pickTitle(p)) + '? ' + (p.off === false ? 'Stock was not changed by it.' : 'Its <b>' + m.all + '</b> nets go back into stock.') + ' The list comes back below so you can change it and press Final again.</div><div class="cfm-b"><button type="button" class="btn primary" data-plyes="1">Yes, undo Final</button><button type="button" class="btn" data-plyes="0">Back</button></div></div>';
-      msg.querySelectorAll('[data-plyes]').forEach(function (y) { y.onclick = function () {
-        if (y.dataset.plyes !== '1') { msg.innerHTML = ''; return; }
-        var text = m.ids.map(function (n) { return n.size + ' ' + n.color + ' ' + p.lines[n.id].qty; }).join('\n');
-        if (p.off !== false) m.ids.forEach(function (n) { S.stock[n.id] = onHand(n.id) + p.lines[n.id].qty; (p.boxed ? p.lines[n.id].from || [] : []).forEach(function (f) { shelfAdd(f[0], n.id, f[1]); }); });
-        addLog({ type: 'PICKUNDO', who: sess.emp, list: p.id, keep: p.off === false, lines: m.ids.map(function (n) { return { net: n.id, qty: p.lines[n.id].qty }; }), qty: m.all, note: pickTitle(p) + ': Final undone' + (p.off === false ? '' : ', ' + m.all + ' nets back to stock') });
+    el.querySelectorAll('[data-pldel]').forEach(function (b) { b.onclick = function () {
+      var p = S.picks[b.dataset.pldel], m = pickSum(p), msg = msgOf(p.id), v16 = sheetV16();
+      if (m.got > 0 && !v16) { msg.innerHTML = 'Pickers have already picked ' + m.got + ' from this list. Deleting it needs the Google Sheet script version ' + PICK3_V + '. Use <b>Not picked…</b> on a line for now.'; return; }
+      var left = m.all - m.got, kept = p.off === false;
+      askSure(msg, { what: 'Delete ' + esc(pickTitle(p)) + '? ' + (kept ? 'Stock was not changed by this list.' : '<b>' + left + '</b> nets not picked go back into stock' + (p.boxed ? ' and their boxes' : '') + '.') + (m.got ? ' The <b>' + m.got + '</b> already picked stay off stock.' : ''),
+        reasons: ['Test or mistake', 'Wrong list', 'Orders cancelled'], acts: [['del', 'Delete', true], ['edit', 'Delete and edit again']] }, function (act, reason) {
+        var text = m.ids.map(function (n) { var l = p.lines[n.id], q = Math.max(0, l.qty - l.picked); return q ? n.size + ' ' + n.color + ' ' + q : ''; }).filter(Boolean).join('\n');
+        if (m.got === 0 && !v16) { // older sheet script: Undo Final does the same when nothing is picked
+          if (!kept) m.ids.forEach(function (n) { S.stock[n.id] = onHand(n.id) + p.lines[n.id].qty; (p.boxed ? p.lines[n.id].from || [] : []).forEach(function (f) { shelfAdd(f[0], n.id, f[1]); }); });
+          addLog({ type: 'PICKUNDO', who: sess.emp, list: p.id, keep: kept, reason: reason, lines: m.ids.map(function (n) { return { net: n.id, qty: p.lines[n.id].qty }; }), qty: m.all, note: pickTitle(p) + ': deleted' + (kept ? '' : ', ' + m.all + ' nets back to stock') + ' · reason: ' + reason });
+        } else {
+          m.ids.forEach(function (n) { var l = p.lines[n.id], q = Math.max(0, l.qty - l.picked); if (!q || kept) return;
+            S.stock[n.id] = onHand(n.id) + q;
+            if (p.boxed) { var rest = q; (l.from || []).forEach(function (f) { var k = Math.min(rest, f[1]); if (k > 0) { shelfAdd(f[0], n.id, k); rest -= k; } }); } });
+          addLog({ type: 'PICKDEL', who: sess.emp, list: p.id, keep: kept, reason: reason, qty: kept ? 0 : left, note: pickTitle(p) + ': deleted' + (kept || !left ? '' : ', ' + left + ' nets back to stock') + ' · reason: ' + reason });
+        }
         delete S.picks[p.id]; S.undo = null; save();
-        toast(pickTitle(p) + ' undone.' + (p.off === false ? '' : ' ' + m.all + ' nets back in stock.'));
-        viewPick(); document.getElementById('pIn').value = text; document.getElementById('pGo').click();
-        var f = document.getElementById('pIn'); if (f.scrollIntoView) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }; });
+        toast(pickTitle(p) + ' deleted.' + (!kept && left ? ' ' + left + ' nets back in stock.' : ''));
+        viewPick();
+        if (act === 'edit') { var f = document.getElementById('pIn'); f.value = text; document.getElementById('pGo').click(); if (f.scrollIntoView) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      });
     }; });
     el.querySelectorAll('[data-plback]').forEach(function (b) { b.onclick = function () {
       var k = b.dataset.plback.split('|'), p = S.picks[k[0]], n = BY_ID[k[1]], l = p.lines[n.id], left = Math.max(0, l.qty - l.picked), td = b.parentNode, kept = p.off === false;
@@ -1773,6 +1885,17 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         S.undo = null; save(); toast(netLabel(n) + ': ' + left + (restock ? ' back to stock.' : ' taken off the list.')); drawOpen();
       }; });
     }; });
+  }
+  // One card for every delete or undo (owner 2 Dec 2026): what changes, a reason, then the buttons. o = { what (html), reasons, acts: [[key, label, primary]] }
+  function askSure(el, o, done) {
+    var why = '';
+    el.innerHTML = '<div class="cfm light sure"><div class="cfm-what">' + o.what + '</div><div class="small"><b>Why?</b></div><div class="chips sure-r">' + (o.reasons || []).concat(['Other']).map(function (r) { return '<button type="button" class="chip" data-sr="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
+      '<input class="sure-o" maxlength="80" placeholder="What happened?" hidden><div class="cfm-b">' + o.acts.map(function (a) { return '<button type="button" class="btn' + (a[2] ? ' primary' : '') + '" data-sa="' + a[0] + '" disabled>' + esc(a[1]) + '</button>'; }).join('') + '<button type="button" class="btn" data-sa="">Back</button></div></div>';
+    var oi = el.querySelector('.sure-o'), btns = el.querySelectorAll('[data-sa]');
+    function ready() { var ok = why && (why !== 'Other' || oi.value.trim()); btns.forEach(function (b) { if (b.dataset.sa) b.disabled = !ok; }); }
+    el.querySelectorAll('[data-sr]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); why = c.dataset.sr; el.querySelectorAll('[data-sr]').forEach(function (x) { x.classList.toggle('on', x === c); }); oi.hidden = why !== 'Other'; if (!oi.hidden) oi.focus(); ready(); }; });
+    oi.oninput = ready; oi.onclick = function (e) { e.stopPropagation(); };
+    btns.forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); if (!b.dataset.sa) { el.innerHTML = ''; return; } if (b.disabled) return; el.innerHTML = ''; done(b.dataset.sa, why === 'Other' ? 'Other: ' + oi.value.trim() : why); }; });
   }
 
   // ---------- rack map ----------
@@ -2019,17 +2142,23 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function checkBtn(id) { return '<button type="button" class="btn chkBtn" id="' + id + '">Check a box</button>'; }
 
   // ---------- refill list (every 3-4 days, from the top of the racks) ----------
-  function viewRefill() {
-    var empt = Object.keys(BOXES).filter(isEmpty).sort(sideOrder);
-    var low = NETS.filter(function (n) { return status(n) !== 'ok'; }).sort(function (a, b) { return sideOrder(a.pick, b.pick); });
-    var untracked = Object.keys(BOXES).filter(function (c) { return !boxRec(c); }).length;
-    h('<h2>Refill list</h2><div class="note">Walk the racks in order (AR → AL → BR → BL → CR → CL → DR → DL). For each empty box, take the <b>oldest</b> batch from the top of the racks, fill the box, then scan <b>REFILL</b> and the box. Never pour new nets on top of old ones.</div>' +
-      '<div class="card"><h3>Empty boxes to fill (' + empt.length + ')</h3><div class="tablewrap"><table><thead><tr><th>Box</th><th>Type</th><th>Net</th><th>Take from top of racks</th></tr></thead><tbody>' +
-      (empt.map(function (c) { var bx = BOXES[c], list = netsAt(c); return '<tr><td><code>' + c + '</code></td><td>' + (bx.role === 'pick' ? 'Pick' : 'Backup') + (bx.kind === 'bin' ? ' · 3 bins' : '') + '</td><td>' + list.map(function (n) { return '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + (bx.mix ? ' ×' + bx.mix[n.id] : ' ×' + bx.cap); }).join('<br>') + '</td><td>' + list.map(function (n) { var o = oldest2F(n); return o ? '<code>' + o.id + '</code> made ' + esc(fmtD(o.created)) : '<span class="muted">no batch on top of racks</span>'; }).join('<br>') + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="muted">No empty boxes. Pickers scan EMPTY when a box runs out, or SWAP when they bring a backup down.</td></tr>') +
-      '</tbody></table></div></div>' +
-      '<div class="card"><h3>Low in total, make more (' + low.length + ')</h3><div class="tablewrap"><table><thead><tr><th>Net</th><th>Pick box</th><th>In total</th><th>Refill at</th></tr></thead><tbody>' +
-      low.map(function (n) { return '<tr><td><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + '</td><td><code>' + n.pick + '</code></td><td>' + onHand(n.id) + '</td><td>' + n.refillAt + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
-      (untracked ? '<div class="small muted">' + untracked + ' boxes have not been scanned since the new layout. They count as full with an unknown date until the first REFILL, SWAP or rack-in.</div>' : ''));
+  function viewRefill() { // owner 2 Dec 2026: in IN words. Boxes running low that have nets on top of the racks to fill them from.
+    var mgr = can('Manager'), rows = [], none = [];
+    NETS.forEach(function (n) {
+      var c = n.pick, known = !!S.shelf[countKey(c, n.id)], have = counted(c, n.id), cap = boxCap(c, n.id) || 20, low = isEmpty(c) || (known && have <= Math.max(2, Math.floor(cap / 4)));
+      if (!low) return;
+      var t = topOf(n.id); (t.q ? rows : none).push({ n: n, box: c, have: known ? have : 0, top: t });
+    });
+    rows.sort(function (a, b) { return sideOrder(a.box, b.box); }); none.sort(function (a, b) { return sideOrder(a.box, b.box); });
+    h('<h2>Refill list</h2><div class="note small">Take the <b>oldest</b> box from the top of the racks. Tap <b>Fill</b>: the app opens <b>IN</b> on that box. Put the nets in, tap how many, then <b>From the top of the racks</b>.</div>' +
+      '<div class="card"><h3>Fill from the top (' + rows.length + ')</h3>' + (rows.length ? '<div class="rf">' + rows.map(function (x) {
+        return '<div class="rf-r"><div><span class="sw sw-' + x.n.color + '"></span><b>' + esc(netLabel(x.n)) + '</b> <code>' + esc(x.box) + '</code><div class="small muted">In the box: ' + x.have + ' · on top: ' + esc(topText(x.top)) + '</div></div><button type="button" class="btn primary" data-fill="' + x.n.id + '">Fill</button></div>';
+      }).join('') + '</div>' : '<div class="small muted">No box is running low with nets on top.</div>') + '</div>' +
+      (none.length ? '<details class="card"><summary><h3 style="display:inline">Low, nothing on top (' + none.length + ')</h3></summary><div class="small muted">These boxes are low and there are no nets on top of the racks.' + (mgr ? ' Make more on <a href="#orders">Work orders</a>.' : ' Tell the manager.') + '</div><div class="rf">' +
+        none.map(function (x) { return '<div class="rf-r"><div><span class="sw sw-' + x.n.color + '"></span><b>' + esc(netLabel(x.n)) + '</b> <code>' + esc(x.box) + '</code><div class="small muted">In the box: ' + x.have + ' · ' + onHand(x.n.id) + ' in stock</div></div></div>'; }).join('') + '</div></details>' : ''));
+    app.querySelectorAll('[data-fill]').forEach(function (b) { b.onclick = function () {
+      var n = BY_ID[b.dataset.fill]; afterRoute = { k: 'scan', f: function () { handle('CMD-PUTAWAY'); paChoose(n, n.pick); } }; location.hash = '#scan';
+    }; });
   }
 
   // ---------- door work orders (owner 23 Nov 2026, Code.gs version 12) ----------
@@ -2162,7 +2291,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       ws.map(function (o) { var n = BY_ID[o.net], ow = woOwedLeft(o);
         return '<div class="row wo-wrow" style="justify-content:space-between;align-items:center"><div><code>' + esc(o.id) + '</code> ' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woWhat(o))) + ' · <b>' + o.qty + '</b> nets' +
           (ow ? ' · <b>' + ow + ' owed</b>' : '') + '<div class="small muted">' + esc(o.note || '') + ' · ' + esc(woWhen(o.created)) + ' · ' + esc(o.by || '') + '</div></div>' +
-          '<button type="button" class="btn primary" data-wo-lbl="' + esc(o.id) + '">Print ' + o.qty + ' labels</button></div>'; }).join('') +
+          '<div class="row"><button type="button" class="btn primary" data-wo-lbl="' + esc(o.id) + '">Print ' + o.qty + ' labels</button>' + (can('Manager') && woDelOn() ? '<button type="button" class="btn" data-wo-lbldel="' + esc(o.id) + '">Delete</button>' : '') + '</div></div>'; }).join('') +
       (pend.length ? '<div class="small"><b>Waiting for internet:</b> ' + pend.map(function (e) { return esc(e.netName || e.net) + ' ' + e.qty; }).join(', ') + '. The order number comes when it is sent.</div>' : '') + '</div>';
   }
   function woBoxFor(n) { var hs = homeOf(n); for (var i = 0; i < hs.length; i++) if (counted(hs[i], n.id) < boxCap(hs[i], n.id)) return hs[i]; return FLOOR2; } // first box with room, else the top
@@ -2351,16 +2480,16 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         '<label class="f wide">Comment for the whole order<input id="woNote" maxlength="200" placeholder="optional, e.g. backup stock"></label>' : '') +
       '<label class="f">Due<input id="woDue" type="datetime-local" value="' + woDueDefault() + '"></label>' +
       '<button class="btn primary" id="woMakeB">Make order and print labels</button></form><div class="small" id="woMsg"></div></div>' +
-      (mgr ? '<div class="card"><h3>Label printing today</h3><div class="small muted">Give someone the right to make orders and print labels for today only. It ends at midnight.</div>' +
+      (mgr ? '<details class="card wo-rights"><summary><b>Label printing today</b> <span class="small muted">' + (rights.length ? rights.map(function (id) { return esc(wname(id)); }).join(', ') : 'only managers') + '</span></summary><div class="small muted">Give someone the right to make orders and print labels for today only. It ends at midnight.</div>' +
         '<div class="row" style="align-items:flex-end"><label class="f">Person<select id="woRP">' + people.filter(function (w) { return rights.indexOf(w.id) < 0; }).map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + ' (' + esc(w.id) + ')</option>'; }).join('') + '</select></label><button class="btn" id="woRGive" type="button">Give for today</button></div>' +
-        '<div class="small">' + (rights.length ? 'Today: ' + rights.map(function (id) { return '<b>' + esc(wname(id)) + '</b> <button type="button" class="linkbtn" data-wo-rtake="' + esc(id) + '">take away</button>'; }).join(' · ') : 'Nobody else today.') + '</div></div>' : '') +
+        '<div class="small">' + (rights.length ? 'Today: ' + rights.map(function (id) { return '<b>' + esc(wname(id)) + '</b> <button type="button" class="linkbtn" data-wo-rtake="' + esc(id) + '">take away</button>'; }).join(' · ') : 'Nobody else today.') + '</div></details>' : '') +
       '<div class="card" id="woDetail" hidden></div><div id="woDel"></div>' +
       '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3>Orders</h3><div class="row">' + [['open', 'Open'], ['done', 'Finished'], ['all', 'All']].map(function (f) { return '<button type="button" class="btn' + (woView.filter === f[0] ? ' primary' : '') + '" data-wo-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>' +
       (delOk ? '<div class="row wo-delbar"><button type="button" class="btn" id="woDelSel">Delete ticked</button><button type="button" class="btn" id="woDelAll">Clear all work orders</button><span class="small muted">Managers and the owner. You see what is in them before anything is deleted.</span></div>' : '') +
-      '<div class="tablewrap"><table><thead><tr>' + (delOk ? '<th><input type="checkbox" id="woTickAll" aria-label="Tick all"></th>' : '') + '<th>Order</th><th>Nets</th><th>Goes to</th><th>Ready</th><th>Where the nets are</th><th>Due</th><th>Made</th><th></th></tr></thead><tbody>' +
+      '<div class="tablewrap wo-tw"><table class="wo-tbl"><thead><tr>' + (delOk ? '<th><input type="checkbox" id="woTickAll" aria-label="Tick all"></th>' : '') + '<th>Order</th><th>Nets</th><th>Goes to</th><th>Ready</th><th>Where the nets are</th><th>Due</th><th>Made</th><th></th></tr></thead><tbody>' +
       (list.map(function (o) { var ls = o.lines || [], n = ls.length === 1 ? BY_ID[ls[0].net] : null, rd = o.nets ? woReadyOf(o) : null;
-        return '<tr>' + (delOk ? '<td><input type="checkbox" data-wo-tick="' + esc(o.id) + '"' + (woView.tick[o.id] ? ' checked' : '') + ' aria-label="Tick ' + esc(o.id) + '"></td>' : '') + '<td><code>' + esc(o.id) + '</code>' + (o.wait ? ' <span class="pill p-warn">labels not printed</span>' : '') + '</td><td>' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woWhat(o))) + ' · <b>' + o.qty + '</b></td>' +
-          '<td class="small">' + esc(woPurShort(o)) + (woOwedLeft(o) ? ' · <b>' + woOwedLeft(o) + ' owed</b>' : '') + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') + '</td><td>' + (rd ? rd.go + '/' + rd.of + (rd.of && rd.go === rd.of ? ' <span class="pill p-ok">All ready</span>' : '') : '') + '</td><td class="small">' + esc(woProgress(o)) + '</td><td>' + esc(woDueText(o)) + (woLate(o) ? ' <span class="pill p-bad">Late</span>' : '') + (o.state === 'done' && o.due && o.finished > o.due ? ' <span class="pill p-warn">Was late</span>' : '') + '</td><td class="muted small">' + esc(woWhen(o.created)) + ' · ' + esc(o.by || '') + '</td><td><button class="btn" data-wo-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') ||
+        return '<tr>' + (delOk ? '<td class="wo-c-tick"><input type="checkbox" data-wo-tick="' + esc(o.id) + '"' + (woView.tick[o.id] ? ' checked' : '') + ' aria-label="Tick ' + esc(o.id) + '"></td>' : '') + '<td class="wo-c-id"><code>' + esc(o.id) + '</code>' + (o.wait ? ' <span class="pill p-warn">labels not printed</span>' : '') + '</td><td class="wo-c-nets">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woWhat(o))) + ' · <b>' + o.qty + '</b></td>' +
+          '<td class="small" data-l="Goes to">' + esc(woPurShort(o)) + (woOwedLeft(o) ? ' · <b>' + woOwedLeft(o) + ' owed</b>' : '') + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') + '</td><td data-l="Ready">' + (rd ? rd.go + '/' + rd.of + (rd.of && rd.go === rd.of ? ' <span class="pill p-ok">All ready</span>' : '') : '') + '</td><td class="small" data-l="Where">' + esc(woProgress(o)) + '</td><td data-l="Due">' + esc(woDueText(o)) + (woLate(o) ? ' <span class="pill p-bad">Late</span>' : '') + (o.state === 'done' && o.due && o.finished > o.due ? ' <span class="pill p-warn">Was late</span>' : '') + '</td><td class="muted small" data-l="Made">' + esc(woWhen(o.created)) + ' · ' + esc(o.by || '') + '</td><td class="wo-c-act"><button class="btn" data-wo-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') ||
         '<tr><td colspan="' + (delOk ? 9 : 8) + '" class="muted">No ' + (woView.filter === 'open' ? 'open ' : woView.filter === 'done' ? 'finished ' : '') + 'work orders.</td></tr>') + '</tbody></table></div></div>' +
       (Object.keys(S.batches || {}).length ? '<div class="small muted">Older batch labels (WO-0001 ...) are on the <a href="#batches">old batches page</a>.</div>' : ''));
     var msg = document.getElementById('woMsg');
@@ -2406,6 +2535,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var give = document.getElementById('woRGive'); if (give) give.onclick = function () { var id = document.getElementById('woRP').value; if (!id) return; woRight(id, true); };
     app.querySelectorAll('[data-wo-rtake]').forEach(function (b) { b.onclick = function () { woRight(b.dataset.woRtake, false); }; });
     app.querySelectorAll('[data-wo-f]').forEach(function (b) { b.onclick = function () { woView.filter = b.dataset.woF; viewOrders(); }; });
+    app.querySelectorAll('[data-wo-lbldel]').forEach(function (b) { b.onclick = function () { if (S.wo.orders[b.dataset.woLbldel]) woDelForm([b.dataset.woLbldel], false); }; }); // sent to production by mistake
     app.querySelectorAll('[data-wo-lbl]').forEach(function (b) { b.onclick = function () { var o = S.wo.orders[b.dataset.woLbl]; if (!o) return; woPrint(o, woNetList(o), function () { woMarkPrinted(o); woView.open = o.id; viewOrders(); }); }; });
     app.querySelectorAll('[data-wo-open]').forEach(function (b) { b.onclick = function () { woView.open = b.dataset.woOpen; woView.all = false; woDetail(true); }; });
     app.querySelectorAll('[data-wo-tick]').forEach(function (b) { b.onchange = function () { if (b.checked) woView.tick[b.dataset.woTick] = 1; else delete woView.tick[b.dataset.woTick]; }; });
@@ -2737,7 +2867,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     function draw(topic) {
       var v = inp.value.trim(), live = helpLive(v), hits = v ? helpSearch(v) : [];
       if (topic) { outEl.innerHTML = '<h3>' + esc(topic) + '</h3>' + (window.HELP_QA || []).filter(function (e) { return e.t === topic; }).map(function (e) { return item(e, false); }).join(''); return; }
-      if (!v) { outEl.innerHTML = '<div class="small muted">Tap a topic above, or type a few words. Example: <b>not in a box</b>, <b>box full</b>, <b>undo</b>.</div>' + topics.map(function (t) { return '<h3>' + esc(t) + '</h3>' + (window.HELP_QA || []).filter(function (e) { return e.t === t; }).map(function (e) { return item(e, false); }).join(''); }).join(''); return; }
+      if (!v) { outEl.innerHTML = '<div class="small muted">Tap a topic above, or type a few words. Example: <b>not in a box</b>, <b>box full</b>, <b>undo</b>.</div>'; return; } // owner 2 Dec 2026: answers show after a tap or a search, not all at once
       outEl.innerHTML = live.map(function (e) { return item(e, true); }).join('') + hits.map(function (e, i) { return item(e, i < 2 && !live.length); }).join('') +
         (live.length || hits.length ? '' : '<div class="card small">No answer found for "' + esc(v) + '". Try fewer or other words, or tap a topic above. Still stuck? Ask your manager.</div>');
     }
@@ -2748,8 +2878,80 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
 
   // ---------- log ----------
+  // Scan log (owner 2 Dec 2026): search, today or all, and a manager can undo one scan with a reason (same checks as undo).
+  var logView = { q: '', today: true };
+  function logUndoPlan(e) { // what undoing this scan puts back, or { no: why } when it cannot be undone here
+    if (!e || isUndone(e)) return null;
+    var n = BY_ID[e.net], q = Number(e.qty) || 0, loc = e.loc === '2F' ? FLOOR2 : (e.loc || ''), top = loc === FLOOR2;
+    if (e.type === 'WOIN') return n ? { wo: true, n: n, q: 1, loc: loc } : null;
+    if (['BOXADD', 'OUT', 'FBA', 'RETURN', 'PICKED', 'MOVE', 'BOXQTY'].indexOf(e.type) < 0 || !n) return null;
+    var r = { n: n, stock: {}, put: [], parts: null, picks: {} }, sign = 0;
+    if (e.type === 'BOXQTY') { if (e.was == null) return null; var d = q - Number(e.was); r.stock[n.id] = -d; if (loc) r.put.push([loc, -d]); }
+    else if (e.type === 'MOVE') { var fr = e.from === '2F' ? FLOOR2 : e.from; r.put.push([loc, -q]); if (fr) r.put.push([fr, q]); if (fr === FLOOR2) r.parts = { add: e.partDel || [], del: e.partAdd || [] }; }
+    else if (e.type === 'PICKED') { r.picks[e.list + '|' + n.id] = -q; if (loc) r.put.push([loc, q]); }
+    else { sign = e.type === 'BOXADD' || e.type === 'RETURN' ? -1 : 1; r.stock[n.id] = sign * q; if (loc) r.put.push([loc, sign * q]); }
+    if (top && e.type !== 'MOVE' && e.type !== 'BOXQTY') r.parts = sign < 0 ? { add: [], del: e.partAdd || [] } : { add: e.partDel || [], del: e.partAdd || [] };
+    if (top && !r.parts) r.parts = { add: [], del: [] };
+    var low = Object.keys(r.stock).filter(function (id) { return onHand(id) + r.stock[id] < 0; });
+    if (low.length) return { no: 'stock of ' + netLabel(n) + ' would go below 0 (' + onHand(n.id) + ' now). Change the box number on the Rack map instead.' };
+    var lowB = r.put.filter(function (x) { return x[1] < 0 && S.shelf[countKey(x[0], n.id)] && counted(x[0], n.id) < -x[1]; })[0];
+    if (lowB) return { no: (lowB[0] === FLOOR2 ? 'the top of the racks' : 'box ' + lowB[0]) + ' has only ' + counted(lowB[0], n.id) + ' now. Change the box number on the Rack map instead.' };
+    return r;
+  }
+  function logUndo(e, reason) {
+    var r = logUndoPlan(e); if (!r || r.no) return false;
+    var n = r.n, ev;
+    if (r.wo) {
+      S.stock[n.id] = Math.max(0, onHand(n.id) - 1); if (r.loc) shelfAdd(r.loc, n.id, -1, true);
+      ev = { type: 'WOUNDO', who: sess.emp, undoes: e.id, reason: reason, order: e.wo, net: n.id, note: 'Undo ' + (e.note || 'rack-in') + ' · reason: ' + reason };
+    } else {
+      ev = { type: 'UNDO', who: sess.emp, undoes: e.id, undoType: e.type, reason: reason, net: n.id, loc: e.loc || '', stock: r.stock, boxes: {}, counts: {}, note: 'Undo ' + undoWhat(e) + ' (' + wname(e.who) + ', ' + fmtT(e.t) + ') · reason: ' + reason };
+      Object.keys(r.stock).forEach(function (id) { S.stock[id] = onHand(id) + r.stock[id]; ev.qty = r.stock[id]; });
+      if (r.put.length) ev.putAdd = {};
+      r.put.forEach(function (x) { var k = countKey(x[0], n.id); shelfAdd(x[0], n.id, x[1], x[1] < 0); ev.putAdd[k] = { add: x[1], drop: false }; });
+      if (r.parts) { ev.topParts = {}; ev.topParts[n.id] = r.parts; var tr = S.shelf[countKey(FLOOR2, n.id)]; if (tr) tr.parts = fitParts(partsOps(topOf(n.id).kept, r.parts), Number(tr.qty) || 0); }
+      if (Object.keys(r.picks).length) { ev.picks = r.picks; Object.keys(r.picks).forEach(function (k) { var p = k.split('|'); pickTick(p[0], p[1], r.picks[k]); }); }
+    }
+    e.undone = true; e.note = (e.note || '') + ' · UNDONE';
+    if (S.undo && S.undo.id === e.id) S.undo = null;
+    addLog(ev); save(); return true;
+  }
   function viewLog() {
-    h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Scan log</h2><button class="btn" id="csv">Export CSV</button></div><div class="tablewrap"><table><thead><tr><th>When</th><th>Type</th><th>Who</th><th>What</th><th>Qty</th><th>Box</th><th>Note</th></tr></thead><tbody>' + S.log.slice(0, 400).map(logRow).join('') + '</tbody></table></div>');
+    var mgr = can('Manager');
+    h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Scan log</h2><button class="btn" id="csv">Export CSV</button></div>' +
+      '<div class="row lg-bar"><input id="lgQ" type="search" placeholder="Search: name, size, box, IN, OUT…" value="' + esc(logView.q) + '" autocomplete="off"><button type="button" class="btn' + (logView.today ? ' primary' : '') + '" data-lgd="1">Today</button><button type="button" class="btn' + (logView.today ? '' : ' primary') + '" data-lgd="0">All</button></div>' +
+      (mgr ? '<div class="small muted">Managers: tap <b>Undo</b> on a scan to put it back. A reason is needed.</div>' : '') + '<div id="lgList"></div>');
+    var box = document.getElementById('lgList');
+    function draw() {
+      var words = logView.q.toLowerCase().split(/\s+/).filter(Boolean);
+      var rows = S.log.filter(function (e) {
+        if (logView.today && !isToday(e.t)) return false;
+        if (!words.length) return true;
+        var n = BY_ID[e.net], hay = [e.type, wname(e.who), e.who, e.wo, n ? netLabel(n) + ' ' + n.size.replace('x', ' ') : e.net, e.loc, e.note, e.list].join(' ').toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) >= 0; });
+      }).slice(0, 300);
+      box.innerHTML = rows.length ? '<div class="lg">' + rows.map(function (e) {
+        var n = BY_ID[e.net], plan = mgr ? logUndoPlan(e) : null;
+        var typ = { STAGE: 'p-mute', IN: 'p-ok', BOXADD: 'p-ok', OUT: 'p-warn', FBA: 'p-warn', RETURN: 'p-ok', DAMAGED: 'p-bad', COUNT: 'p-mute', BATCH: 'p-mute', UNDO: 'p-bad' }[e.type] || 'p-mute';
+        return '<div class="lg-r' + (isUndone(e) ? ' undone' : '') + '" data-lg="' + esc(e.id) + '"><div class="lg-h"><span class="pill ' + typ + '">' + esc(e.type === 'BOXADD' ? 'IN' : e.type) + '</span><b>' + esc(n ? netLabel(n) : (e.net || e.wo || '')) + '</b>' + (e.qty != null ? ' · ' + esc(e.qty) : '') + (e.loc ? ' · <code>' + esc(e.loc) + '</code>' : '') +
+          (plan && !plan.no ? '<button type="button" class="btn lg-u" data-lgu="' + esc(e.id) + '">Undo</button>' : plan && plan.no ? '<button type="button" class="btn lg-u" data-lgx="' + esc(e.id) + '">Undo</button>' : '') + '</div>' +
+          '<div class="small muted">' + esc(fmtT(e.t)) + ' · ' + esc(wname(e.who)) + (e.note ? ' · ' + esc(e.note) : '') + '</div><div class="small" data-lgm="' + esc(e.id) + '"></div></div>';
+      }).join('') + '</div>' : '<div class="note small">No scans' + (logView.today ? ' today' : '') + (words.length ? ' match "' + esc(logView.q) + '"' : '') + '.</div>';
+      function find(id) { return S.log.filter(function (x) { return x.id === id; })[0]; }
+      box.querySelectorAll('[data-lgx]').forEach(function (b) { b.onclick = function () { var e = find(b.dataset.lgx), p = logUndoPlan(e); box.querySelector('[data-lgm="' + b.dataset.lgx + '"]').textContent = 'Cannot undo: ' + (p && p.no || 'it changed since.'); }; });
+      box.querySelectorAll('[data-lgu]').forEach(function (b) { b.onclick = function () {
+        var e = find(b.dataset.lgu), msg = box.querySelector('[data-lgm="' + b.dataset.lgu + '"]'); if (!e) return;
+        if (!sheetNew()) { msg.textContent = OLD_SHEET + 'fix it with a box change on the Rack map.'; return; }
+        var plan = logUndoPlan(e), n = plan && plan.n;
+        askSure(msg, { what: 'Undo <b>' + esc(undoWhat(e)) + '</b> by ' + esc(wname(e.who)) + ' (' + esc(fmtT(e.t)) + ')?' + (n ? ' ' + esc(netLabel(n)) + ' total: ' + onHand(n.id) + ' → ' + (onHand(n.id) + (plan.wo ? -1 : (plan.stock[n.id] || 0))) + '.' : ''),
+          reasons: UNDO_REASONS.filter(function (r) { return r !== 'Other'; }), acts: [['go', 'Yes, undo', true]] }, function (k, reason) {
+          if (logUndo(e, reason)) { toast('Undone. Reason saved: ' + reason + '.'); draw(); } else msg.textContent = 'Cannot undo: it changed since.';
+        });
+      }; });
+    }
+    var q = document.getElementById('lgQ'); q.oninput = function () { logView.q = q.value; draw(); };
+    app.querySelectorAll('[data-lgd]').forEach(function (b) { b.onclick = function () { logView.today = b.dataset.lgd === '1'; viewLog(); }; });
+    draw();
     document.getElementById('csv').onclick = function () {
       var rows = [['time', 'type', 'worker', 'batch', 'net', 'qty', 'box', 'note']].concat(S.log.map(function (e) { var n = BY_ID[e.net]; return [e.t, e.type, wname(e.who), e.wo || '', n ? netLabel(n) : (e.net || ''), e.qty, e.loc || '', e.note || '']; }));
       var csv = rows.map(function (r) { return r.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
@@ -3053,7 +3255,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '15.1', newV = null, lastTouch = Date.now();
+  var APP_V = '16.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
@@ -3113,8 +3315,30 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     document.getElementById('tabs').hidden = !on;
     document.querySelectorAll('#tabs a').forEach(function (a) { var k = a.getAttribute('href').slice(1); a.hidden = k === 'orders' ? !canOrders() : !can(NEED[k] || 'Worker'); }); // Work orders: managers, or label printing today
     var me = document.getElementById('meChip');
-    if (me) { me.hidden = !on; if (on) { me.querySelector('.n').textContent = S.auth.name + (S.auth.level !== 'Worker' ? ' · ' + S.auth.level : ''); } }
+    if (me) { me.hidden = !on; if (on) { me.querySelector('.n').textContent = S.auth.name + (S.auth.level !== 'Worker' && S.auth.level !== S.auth.name ? ' · ' + S.auth.level : ''); } }
+    paintBottom(on);
   }
+  // phones (owner 2 Dec 2026): a bottom bar with the few pages each person uses most; "More" opens the rest
+  function navOk(k) { return k === 'orders' ? canOrders() : can(NEED[k] || 'Worker'); }
+  var NAV_NAME = { dashboard: 'Dashboard', scan: 'Scan', pick: 'Pick list', orders: 'Work orders', production: 'Production', stock: 'Stock', racks: 'Rack map', refill: 'Refill list', help: 'Help', print: 'Setup labels', log: 'Scan log', people: 'People', settings: 'Settings' };
+  var NAV_ICON = { dashboard: '▦', scan: '⌁', pick: '☰', orders: '⚙', racks: '▤', help: '?' };
+  function paintBottom(on) {
+    var bar = document.getElementById('bnav');
+    if (!bar) { bar = document.createElement('nav'); bar.id = 'bnav'; bar.className = 'bnav'; bar.setAttribute('aria-label', 'Pages'); document.body.appendChild(bar); }
+    bar.hidden = !on; document.body.classList.toggle('has-bnav', !!on); if (!on) return;
+    var cur = (location.hash || '').slice(1).split('?')[0] || 'scan';
+    var main = (can('Manager') ? ['scan', 'pick', 'orders', 'dashboard'] : ['scan', 'pick', 'racks', 'help']).filter(navOk);
+    var more = ['dashboard', 'orders', 'racks', 'refill', 'stock', 'production', 'print', 'log', 'help', 'people', 'settings'].filter(function (k) { return main.indexOf(k) < 0 && navOk(k); });
+    bar.innerHTML = main.map(function (k) { return '<a href="#' + k + '"' + (cur === k ? ' class="on"' : '') + '><i>' + (NAV_ICON[k] || '•') + '</i>' + esc(NAV_NAME[k]) + '</a>'; }).join('') +
+      '<button type="button" id="bMore"' + (main.indexOf(cur) < 0 ? ' class="on"' : '') + '><i>⋯</i>More</button>' +
+      '<div class="bmore" id="bMoreP" hidden>' + more.map(function (k) { return '<a href="#' + k + '"' + (cur === k ? ' class="on"' : '') + '>' + esc(NAV_NAME[k]) + '</a>'; }).join('') + '<button type="button" id="bSo">Sign out' + (S.auth ? ' (' + esc(S.auth.name) + ')' : '') + '</button></div>';
+    var p = document.getElementById('bMoreP');
+    document.getElementById('bMore').onclick = function (e) { e.stopPropagation(); p.hidden = !p.hidden; };
+    p.querySelectorAll('a').forEach(function (a) { a.onclick = function () { p.hidden = true; }; });
+    document.getElementById('bSo').onclick = function () { p.hidden = true; signOut(); };
+  }
+  document.addEventListener('click', function (e) { var p = document.getElementById('bMoreP'); if (p && !p.hidden && !e.target.closest('#bnav')) p.hidden = true; });
+  var afterRoute = null; // something to do once the next page is drawn (Refill list → Fill opens IN on the Scan station)
   function route() {
     document.removeEventListener('click', refocus); document.body.classList.remove('pop-on');
     paintNav();
@@ -3123,6 +3347,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!VIEWS[k] || !can(NEED[k] || 'Worker') || (k === 'orders' && !canOrders())) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + k); });
     VIEWS[k]();
+    if (afterRoute && afterRoute.k === k) { var ar = afterRoute.f; afterRoute = null; ar(); }
     var cb = app.querySelector('.chkBtn'); if (cb) cb.onclick = function (e) { e.stopPropagation(); openCheck(); }; // Check: Scan station, Rack map, Dashboard
     paintSync();
   }

@@ -44,7 +44,13 @@
 //   (READY: kept apart, never in stock), then "Shipped" (SHIP) when it leaves. A manager can move ready nets to the racks
 //   (stock goes up then) and change where an order goes (WODEST). New columns: Work orders Purpose, Ref, Lines, Ready, Shipped;
 //   WO nets Dest, Ref. Old orders have no purpose: they go to the rack, as before.
-var VERSION = 15;
+// Version 15 (2 Dec 2026): a short pick list line can send nets to production (WOSHORT, WOPRINTED).
+// Version 16 (2 Dec 2026): easier fixes. "Picking done" can close a list (PICKDONE all: every line picked; a "don't remove" list
+//   takes the nets off stock and the boxes then). A manager deletes a pick list at any time (PICKDEL: the nets not picked go back
+//   to stock and their boxes; picked nets stay off). A manager undoes any scan from the Scan log (UNDO, refused if already undone).
+//   IN from the top of the racks into a rack box moves nets (MOVE: box up, top down, stock total unchanged).
+//   A manager removes waiting box recounts before Apply (COUNTDROP).
+var VERSION = 16;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -54,7 +60,7 @@ var LOCK_MIN = 15;          // first lock; doubles with every further lock, up t
 var LEVELS = ['Worker', 'Manager', 'Admin', 'Owner']; // Owner = the business owner: everything an admin can do, plus reset
 // Scan types that need more than Worker level. Everything else (production steps, rack-in, IN, OUT, pick, refill,
 // empty, swap, returns, undo of your own scan) is open to every signed-in worker.
-var NEEDS = { WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
+var NEEDS = { WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
 
 var STAGES = ['Label printed', 'Cutting', 'Stitching · base', 'Stitching · sides', 'Final finishing', 'Packing', 'On rack'];
 var TABS = {
@@ -351,6 +357,7 @@ function allowed_(me, ev, mine) {
   var need = NEEDS[ev.type];
   if (need && !atLeast_(me.level, need)) return 'Only a ' + need.toLowerCase() + ' can do ' + ev.type + '.';
   if (ev.type === 'UNDO' && !atLeast_(me.level, 'Manager') && ev.undoes && mine[ev.undoes] !== me.id) return 'You can undo only your own scans.';
+  if (ev.type === 'UNDO' && ev.undoes) { var o = findRow_('Scans', ev.undoes); if (o && String(o.values[11]).indexOf(' · UNDONE') >= 0) return 'That scan was already undone.'; }
   return null;
 }
 
@@ -447,14 +454,27 @@ function apply_(ev, station) {
     if (ev.restock && bq && ev.backTo) countAdd_(ev.backTo === '2F' ? 'TOP' : ev.backTo, ev.net, ev.netName, bq, false, t, ev.who, ev.id, 'In boxes'); // a list that took it off the box: back in the box
   } else if (ev.type === 'PICKUNDO') { // a manager undoes Final: nets back to stock (unless it kept stock), list marked undone
     pickUndo_(ev, t);
-  } else if (ev.type === 'PICKDONE') { // a picker says the list is picked: for information only, no number changes
+  } else if (ev.type === 'PICKDONE') { // a picker says the list is picked: who and when; with "all" it also closes the list
     pickDone_(ev, t);
+  } else if (ev.type === 'PICKDEL') { // a manager deletes a list: nets not picked go back to stock and their boxes
+    pickDel_(ev, t);
+  } else if (ev.type === 'MOVE') { // nets moved from one place to another (top of the racks into a rack box): stock total stays
+    var mq = Number(ev.qty) || 0, mf = ev.from === '2F' ? 'TOP' : ev.from;
+    if (mq > 0 && mf && ev.loc) {
+      takeOff_(mf, ev.net, mq, t, ev.who, ev.id);
+      if (isTop_(mf)) topParts_(ev.net, ev.partAdd, ev.partDel);
+      countAdd_(ev.loc === '2F' ? 'TOP' : ev.loc, ev.net, ev.netName, mq, false, t, ev.who, ev.id, 'In boxes');
+      if (!isTop_(ev.loc)) { var mb = findRow_('Boxes', ev.loc); if (mb && mb.values[1] === 'empty') box_(ev.loc, 'full', ev.boxNet || '', '', '', t, ev.who); }
+    }
   } else if (ev.type === 'RESTORE') {
     restore_(ev, t);
   } else if (ev.type === 'RESET') {
     reset_(ev, t);
   } else if (ev.type === 'BOXSET') {
     box_(ev.loc, ev.state || 'full', ev.net, ev.wo, ev.made, t, ev.who);
+  } else if (ev.type === 'COUNTDROP') { // a manager removes waiting box recounts before Apply: nothing else changes
+    var dk = {}; (ev.keys || []).forEach(function (k) { dk[k] = true; dk[String(k).replace(/^2F\|/, 'TOP|')] = true; });
+    deleteWhere_('Counts', function (r) { return dk[r[0] + '|' + r[1]]; });
   } else if (ev.type === 'COUNTDONE') {
     var keys = {}; (ev.keys || []).forEach(function (k) { keys[k] = true; keys[String(k).replace(/^2F\|/, 'TOP|')] = true; });
     rows_('Counts').forEach(function (r) { if (keys[r[0] + '|' + r[1]]) setIn_(String(r[0]), String(r[1]), r[2], Number(r[3]) || 0, t, ev.who, ev.id, String(r[0]) === 'TOP' ? parts_(r[7]) : null); });
@@ -654,8 +674,33 @@ function pickUndo_(ev, t) {
 }
 // picking done (any signed-in worker): who and when, on every line of the list. Stock, boxes and the list numbers stay as they are.
 function pickDone_(ev, t) {
-  var sh = sheet_('Pick lists'), who = workerName_(ev.who);
-  rows_('Pick lists').forEach(function (x, i) { if (String(x[0]) === String(ev.list) && String(x[7]) !== 'undone') sh.getRange(i + 2, 13, 1, 2).setValues([[who, t]]); });
+  var sh = sheet_('Pick lists'), who = workerName_(ev.who), r = rows_('Pick lists'), from = {};
+  (ev.lines || []).forEach(function (l) { from[String(l.net)] = l.from || []; });
+  r.forEach(function (x, i) {
+    if (String(x[0]) !== String(ev.list) || String(x[7]) === 'undone') return;
+    sh.getRange(i + 2, 13, 1, 2).setValues([[who, t]]);
+    if (!ev.all) return;
+    var q = Number(x[3]) || 0, left = Math.max(0, q - (Number(x[4]) || 0)), net = String(x[1]);
+    if (left && String(x[10]) === 'kept') { // "don't remove" list: the nets come off stock and their boxes now
+      stock_(net, x[2], -left, 'add', 'Pick list #' + (x[9] || '') + ' ' + ev.list + ' picked', t);
+      from_(from[net]).forEach(function (f) { takeOff_(f[0], net, f[1], t, ev.who, ev.id); });
+    }
+    sh.getRange(i + 2, 5).setValue(q); sh.getRange(i + 2, 8, 1, 2).setValues([['done', new Date()]]);
+  });
+}
+// delete a pick list (manager), at any time: what was not picked goes back to stock (unless the list kept stock) and back into the
+// boxes it came off at Final; nets already picked stay off. The list is marked "undone" so it shows nowhere.
+function pickDel_(ev, t) {
+  var sh = sheet_('Pick lists'), r = rows_('Pick lists'), n = 0, no = '', row = findRow_('Scans', ev.id);
+  r.forEach(function (x, i) {
+    if (String(x[0]) !== String(ev.list) || String(x[7]) === 'undone') return;
+    no = x[9] || no;
+    var left = Math.max(0, (Number(x[3]) || 0) - (Number(x[4]) || 0)), net = String(x[1]), mode = String(x[10]);
+    if (left && mode !== 'kept') { stock_(net, x[2], left, 'add', 'Pick list deleted ' + ev.list, t); n += left; }
+    if (left && mode === 'boxes') { var rest = left; from_(x[14]).forEach(function (f) { var k = Math.min(rest, f[1]); if (k > 0) { countAdd_(f[0], net, x[2], k, false, t, ev.who, ev.id, 'In boxes'); rest -= k; } }); }
+    sh.getRange(i + 2, 8, 1, 2).setValues([['undone', new Date()]]);
+  });
+  if (row) sheet_('Scans').getRange(row.row, 12).setValue('Pick list #' + no + ' (' + ev.list + ') deleted' + (n ? ', ' + n + ' nets back to stock' : ', stock not changed') + (ev.reason ? ' · reason: ' + ev.reason : ''));
 }
 function pickLine_(list, net, dPicked, dQty, t) {
   var sh = sheet_('Pick lists'), r = rows_('Pick lists'), hit = false;

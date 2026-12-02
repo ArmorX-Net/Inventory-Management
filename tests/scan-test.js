@@ -224,7 +224,7 @@ const STEPS = [
   await scan('CMD-CANCEL');
 
   // Excel: download, upload with preview, refused rows, save, undo the upload
-  await page.evaluate(() => { location.hash = 'stock'; }); await page.waitForSelector('#xlDown');
+  await page.evaluate(() => { location.hash = 'stock'; }); await page.waitForSelector('#xlFold'); await page.click('#xlFold summary'); await page.waitForSelector('#xlDown');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#xlDown')]);
   const xfile = await dl.path();
   expect('Excel download is an .xlsx file', /\.xlsx$/.test(dl.suggestedFilename()) && require('fs').readFileSync(xfile).slice(0, 2).toString() === 'PK');
@@ -261,7 +261,7 @@ const STEPS = [
   S = await st();
   const PL = Object.keys(S.picks || {})[0];
   expect('Yes: the list comes off stock and off the box at once (−2), logged once as PICKLIST', S.stock[PA] === s1 - 2 && S.shelf[PA_BOX + '|' + PA].qty === 3 && PL && S.picks[PL].lines[PA].qty === 2 && S.log[0].type === 'PICKLIST' && S.log[0].qty === 2);
-  expect('the list has a number with date and time, and 0 of 2 picked', /Pick list #1 · \d+ \w+ · \d+:\d\d [AP]M · 0 of 2 picked/.test(await page.textContent('#pOpen')));
+  expect('the list has a number with date and time, and 0 of 2 picked', /Pick list #1 · \d+ \w+ · \d+:\d\d [AP]M\s*0 of 2 picked/.test(await page.textContent('#pOpen')));
   await page.click('[data-plprint="' + PL + '"]');
   expect('any list prints again, any time, on A4 with its number', /Pick list #1/.test(await page.textContent('#print-area .sheet h3')) && /A4 portrait/.test(await page.textContent('#page-size')));
   await page.evaluate(() => { location.hash = 'scan'; }); await page.waitForSelector('#scanIn');
@@ -290,9 +290,11 @@ const STEPS = [
   S = await st();
   const PL2 = Object.keys(S.picks).find((k) => k !== PL);
   expect("No, don't remove: list #2 is made, stock and box not changed", PL2 && S.picks[PL2].off === false && S.picks[PL2].no === 2 && S.stock[PA] === s1 - 1 && S.shelf[PA_BOX + '|' + PA].qty === 4 && S.log[0].type === 'PICKLIST' && S.log[0].keep === true);
-  await page.click('[data-plundo="' + PL2 + '"]'); await page.click('[data-plmsg="' + PL2 + '"] [data-plyes="1"]');
+  await page.click('[data-pldel="' + PL2 + '"]');
+  expect('Delete list needs a reason first', await page.isDisabled('[data-plmsg="' + PL2 + '"] [data-sa="edit"]'));
+  await page.click('[data-plmsg="' + PL2 + '"] [data-sr="Test or mistake"]'); await page.click('[data-plmsg="' + PL2 + '"] [data-sa="edit"]');
   S = await st();
-  expect('manager undoes Final: list gone, its lines are back in the box to change, stock unchanged', !S.picks[PL2] && S.log[0].type === 'PICKUNDO' && /210x90 Black 1/.test(await page.inputValue('#pIn')) && S.stock[PA] === s1 - 1);
+  expect('manager deletes the list and edits again: list gone, its lines are back in the box to change, stock unchanged', !S.picks[PL2] && S.log[0].type === 'PICKDEL' && S.log[0].reason === 'Test or mistake' && /210x90 Black 1/.test(await page.inputValue('#pIn')) && S.stock[PA] === s1 - 1);
   await page.click('#pFin'); await page.click('#pKeep');
   S = await st();
   const PL3 = Object.keys(S.picks).find((k) => k !== PL);
@@ -304,6 +306,53 @@ const STEPS = [
   S = await st();
   expect("OUT of a net on a \"don't remove\" list: off stock and the box, list ticked", S.stock[PA] === s1 - 2 && S.shelf[PA_BOX + '|' + PA].qty === 3 && S.picks[PL3].state === 'done' && S.log[0].type === 'OUT');
   await scan('CMD-CANCEL');
+
+  // ---- owner 2 Dec 2026: OUT shows the nets still to pick; Picking done closes a list; IN from the top; manager undo from the Scan log ----
+  await page.evaluate(() => { location.hash = 'pick'; }); await page.waitForSelector('#pIn');
+  await page.fill('#pIn', '210x90 Black 1'); await page.click('#pGo'); await page.click('#pFin'); await page.click('#pYes');
+  S = await st();
+  const PL4 = Object.keys(S.picks).find((k) => S.picks[k].state !== 'done');
+  expect('the new list box is at the top of the Pick list page, the lists below it', await page.evaluate(() => { const a = document.getElementById('pIn'), b = document.getElementById('pOpen'); return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+  await page.evaluate(() => { location.hash = 'scan'; }); await page.waitForSelector('#scanIn');
+  await page.click('[data-act="TAKEOUT"]');
+  expect('OUT lists the nets still to pick, tap one to fill in size and colour', (await page.textContent('.pa-todo')).includes('210 × 90 Black'));
+  await scan('CMD-CANCEL');
+  await page.evaluate(() => { location.hash = 'pick'; }); await page.waitForSelector('#pIn');
+  const sp = (await st()).stock[PA];
+  await page.click('[data-pldone="' + PL4 + '"]');
+  expect('Picking done with lines not ticked asks: all picked?', (await page.textContent('[data-plmsg="' + PL4 + '"]')).includes('Did you pick them all?'));
+  await page.click('[data-plmsg="' + PL4 + '"] [data-plyes="all"]');
+  S = await st();
+  expect('Yes, all picked: the list is closed (all ticked), stock not taken twice', S.picks[PL4].state === 'done' && S.picks[PL4].lines[PA].picked === 1 && S.log[0].type === 'PICKDONE' && S.log[0].all === true && S.stock[PA] === sp);
+  expect('a closed list moves to Finished today', (await page.textContent('.pl-past summary')).includes('Finished today'));
+  await page.evaluate(() => { location.hash = 'scan'; }); await page.waitForSelector('#scanIn');
+  await page.click('[data-act="PUTAWAY"]');
+  await page.fill('#paSize', '2109'); await page.click('[data-pa-size="210x90"]'); await page.click('[data-pa-net="' + PA + '"]');
+  await page.click('[data-pa-topfull="1"]');
+  await page.click('[data-act="PUTAWAY"]'); await page.click('[data-act="PUTAWAY"]');
+  S = await st();
+  const top0 = S.shelf['TOP|' + PA].qty, box0 = S.shelf[PA_BOX + '|' + PA].qty, tot0 = S.stock[PA];
+  await page.click('.pa-same'); await page.click('[data-pa-box="' + PA_BOX + '"]').catch(() => {});
+  await page.click('[data-pa-add="2"]');
+  expect('IN into a box when the top has this net asks where the nets are from', (await page.textContent('#adjust')).includes('Where are these 2 nets from?'));
+  await page.click('[data-src="top"]');
+  S = await st();
+  expect('From the top of the racks: box +2, top −2, total unchanged, logged as MOVE', S.shelf[PA_BOX + '|' + PA].qty === box0 + 2 && S.shelf['TOP|' + PA].qty === top0 - 2 && S.stock[PA] === tot0 && S.log[0].type === 'MOVE');
+  await page.click('[data-undo]'); await page.click('[data-why="Wrong number"]');
+  S = await st();
+  expect('undo the move: box and top back', S.shelf[PA_BOX + '|' + PA].qty === box0 && S.shelf['TOP|' + PA].qty === top0 && S.stock[PA] === tot0);
+  await page.click('.pa-same'); await page.click('[data-pa-add="2"]'); await page.click('[data-src="new"]');
+  S = await st();
+  expect('New stock: box +2 and total +2', S.shelf[PA_BOX + '|' + PA].qty === box0 + 2 && S.stock[PA] === tot0 + 2 && S.log[0].type === 'BOXADD');
+  const inId = S.log[0].id;
+  await scan('CMD-CANCEL');
+  await page.evaluate(() => { location.hash = 'log'; }); await page.waitForSelector('#lgQ');
+  await page.fill('#lgQ', '210 90');
+  await page.click('[data-lgu="' + inId + '"]');
+  await page.click('[data-lgm="' + inId + '"] [data-sr="Wrong number"]'); await page.click('[data-lgm="' + inId + '"] [data-sa="go"]');
+  S = await st();
+  expect('manager undoes a scan from the Scan log: box and total back, the IN marked undone, reason saved', S.shelf[PA_BOX + '|' + PA].qty === box0 && S.stock[PA] === tot0 && S.log[0].type === 'UNDO' && S.log[0].reason === 'Wrong number' && S.log.find((e) => e.id === inId).undone);
+  expect('an undone scan has no Undo button any more', !(await page.$('[data-lgu="' + inId + '"]')));
 
   // shelf labels: size and colour big, box code small, barcode still there
   await page.evaluate(() => { location.hash = 'print'; }); await page.waitForSelector('#prevL .lbl-loc', { state: 'attached' });
@@ -368,7 +417,9 @@ const STEPS = [
   expect('worker opening #stock lands on the scan station', (await p2.evaluate(() => location.hash)) === '#scan' && !!(await p2.$('#scanIn')));
   const S2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
   expect('stays signed in for 30 days, PIN not kept on the phone', S2.auth.exp - Date.now() > 29 * 864e5 && !JSON.stringify(S2).includes('1234'));
-  await p2.click('#soBtn');
+  const bot = await p2.$$eval('#bnav > a', (as) => as.map((a) => a.getAttribute('href')).join(' '));
+  expect('phone: worker bottom bar ' + bot + ', the rest under More', bot === '#scan #pick #racks #help' && (await p2.$$eval('#bMoreP a', (as) => as.map((a) => a.getAttribute('href')).join(' '))) === '#refill');
+  await p2.click('#bMore'); await p2.click('#bSo');
   await p2.waitForSelector('#siId');
   expect('sign out: back to sign-in, employee number remembered', (await p2.inputValue('#siId')) === 'EMP-07' && await p2.isHidden('#tabs'));
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
@@ -472,7 +523,7 @@ const STEPS = [
   hs.shelf = { 'AL-C5-R3|DN-190x100-BR': { box: 'AL-C5-R3', net: 'DN-190x100-BR', qty: 9 } };
   await p6.addInitScript((s) => { localStorage.setItem('armorx-inv-v1', s); window.print = () => {}; }, JSON.stringify(hs));
   await p6.goto('file://' + path.join(__dirname, '..', 'index.html') + '#help'); await p6.waitForSelector('#hq');
-  expect('help page is open to a worker and fits a phone screen', (await p6.isVisible('#tabs a[href="#help"]')) && (await p6.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  expect('help page is open to a worker and fits a phone screen', (await p6.isVisible('#bnav a[href="#help"]')) && (await p6.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   const ask = async (q) => { await p6.fill('#hq', q); return p6.$$eval('#hOut details summary', (a) => a.map((e) => e.textContent)); };
   expect('help: "room for 20" finds the box size answer first', /box holds 20/.test((await ask('what does room for 20 mean'))[0] || ''));
   expect('help: "not in a box" answer shows', (await ask('not in a box')).some((x) => /Not in a box/.test(x)));
@@ -482,7 +533,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 15\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 16\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -537,8 +588,10 @@ const STEPS = [
   expect('check before saving switched off for this person', !(await p7.isChecked('#cfmTg')) && (await S7()).settings.noCheck['EMP-06'] === true);
   await p7.click('[data-act="PUTAWAY"]'); await p7.click('.pa-same');
   await p7.click('[data-pa-add="1"]');
+  expect('IN asks where the nets are from (this net has nets on top)', (await p7.textContent('#adjust')).includes('From the top of the racks'));
+  await p7.click('[data-src="new"]');
   expect('check off: IN +1 saves at once', !(await p7.$('.cfm')) && (await S7()).shelf[PICK + '|' + NET].qty === 12);
-  await p7.click('.pa-same'); await p7.fill('#paQty', '80'); await p7.click('[data-pa-other]');
+  await p7.click('.pa-same'); await p7.fill('#paQty', '80'); await p7.click('[data-pa-other]'); await p7.click('[data-src="new"]');
   expect('a very high number still asks "Are you sure?", even with the check off', /Are you sure/.test(await p7.textContent('.cfm')) && (await S7()).shelf[PICK + '|' + NET].qty === 12);
   await p7.click('[data-cfm="1"]');
   expect('no limit: Yes saves 80 more in the box (92)', (await S7()).shelf[PICK + '|' + NET].qty === 92);
