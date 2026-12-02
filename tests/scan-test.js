@@ -533,7 +533,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 17\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 18\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -830,7 +830,13 @@ const STEPS = [
     C6128: { id: 'C6128', net: 'MIX', qty: 3, created: '2026-12-02T10:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '', purpose: 'Custom', ref: '#6128',
       lines: [{ net: WIN, qty: 2 }, { net: DOOR, qty: 1 }], nets: { 1: cn(1, WIN), 2: cn(2, WIN), 3: cn(3, DOOR) }, custom: { src: 'Website Orders', id: '#6128', key: '6128', off: 0, rep: 0, ship: 'Thu, 3 December, 2026', rows: [421, 422, 423] } },
     C40319704324673143: { id: 'C40319704324673143', net: AWIN, qty: 1, created: '2026-12-02T10:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '', purpose: 'Custom', ref: '403-1970432-4673143',
-      lines: [{ net: AWIN, qty: 1 }], nets: { 1: cn(1, AWIN) }, custom: { src: 'Amazon', id: '403-1970432-4673143', key: '40319704324673143', off: 0, rep: 0, ship: 'Thu, 3 December, 2026', rows: [2228] } } } };
+      lines: [{ net: AWIN, qty: 1 }], nets: { 1: cn(1, AWIN) }, custom: { src: 'Amazon', id: '403-1970432-4673143', key: '40319704324673143', off: 0, rep: 0, ship: 'Thu, 3 December, 2026', rows: [2228] } },
+    // version 18: one CW order with 3 customer orders inside, each net with its own barcode
+    CW001: { id: 'CW001', net: 'MIX', qty: 4, created: '2026-12-02T13:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '3 customer orders · 1 door, 3 windows', purpose: 'Custom', ref: '',
+      lines: [{ net: WIN, qty: 2 }, { net: DOOR, qty: 1 }, { net: AWIN, qty: 1 }],
+      nets: { 1: Object.assign(cn(1, WIN), { code: '6200001', ref: '#6200' }), 2: Object.assign(cn(2, WIN), { code: '6200002', ref: '#6200' }), 3: Object.assign(cn(3, DOOR), { code: '6201001', ref: '#6201' }), 4: Object.assign(cn(4, AWIN), { code: '40311111112222222003', ref: '403-1111111-2222222' }) },
+      custom: { cw: 1, subs: [{ src: 'Website Orders', id: '#6200', key: '6200', off: 0, n0: 2, rep: 0, ship: 'Thu, 3 December, 2026', rows: [430] }, { src: 'Website Orders', id: '#6201', key: '6201', off: 0, n0: 1, rep: 0, ship: 'Fri, 4 December, 2026', rows: [431] },
+        { src: 'Amazon', id: '403-1111111-2222222', key: '40311111112222222', off: 2, n0: 1, rep: 1, ship: 'Fri, 4 December, 2026', rows: [2300] }] } } } };
   await p9.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(cs9));
   await p9.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await p9.waitForSelector('#woNew');
   const S9 = () => p9.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
@@ -862,6 +868,39 @@ const STEPS = [
   expect('a door net goes through the door steps (Stitch base next)', (await btn9()) === 'Stitch base: received');
   expect('an unknown custom number is not a net', /not a net on this phone/.test(await scan9('9999999001')));
   expect('custom order pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  // version 18: one CW work order holds many customer orders
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
+  expect('CW001 in the list: customer orders, doors and windows counted', /Custom · 3 customer orders · 1 door, 3 windows/.test(await p9.textContent('.wo-tbl')));
+  await p9.click('[data-wo-open="CW001"]');
+  const cwRows = await p9.$$eval('.wo-nets tbody tr td:first-child code', (l) => l.map((e) => e.textContent));
+  expect('CW001 nets show their customer order and net number', cwRows.join('|') === '#6200 · net 1/2|#6200 · net 2/2|#6201 · net 1/1|403-1111111-2222222 · net 1/1');
+  await p9.click('#woPrAll');
+  const cw9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
+  expect('CW001 prints 4 labels, each with its own order number and net number (a replacement says R1)', cw9.length === 4 && /#6200/.test(cw9[0]) && /1\/2/.test(cw9[0]) && /#6201/.test(cw9[2]) && /ROYAL DOOR NET/.test(cw9[2]) && /R1/.test(cw9[3]) && /1\/1/.test(cw9[3]) && /Ship 4 Dec/.test(cw9[3]));
+  // the blank label at the end (pilot 2 Dec 2026: 12 labels gave 13): on paper only the labels take space
+  await p9.emulateMedia({ media: 'print' });
+  const pr9 = await p9.evaluate(() => ({ pad: getComputedStyle(document.body).paddingBottom, bnav: document.body.classList.contains('has-bnav'), other: [...document.body.children].filter((e) => e.id !== 'print-area' && getComputedStyle(e).display !== 'none').map((e) => e.tagName + '#' + e.id), h: document.body.scrollHeight, lbl: document.querySelector('#print-area').scrollHeight }));
+  await p9.emulateMedia({ media: 'screen' });
+  expect('printing on a phone: no space after the last label (the bottom bar\'s room is not printed)', pr9.bnav && pr9.pad === '0px' && !pr9.other.length && pr9.h <= pr9.lbl + 1);
+  await p9.evaluate(() => { location.hash = 'scan'; }); await p9.waitForSelector('#scanIn');
+  await scan9('40311111112222222003');
+  expect('scan a CW net by its barcode: its customer order and net number', /403-1111111-2222222 · net 1\/1/.test(await p9.textContent('.wo-code')) && (await btn9()) === 'Cutting: received');
+  await p9.click('[data-wo]');
+  expect('the scan is saved with the barcode', (await S9()).log.some((e) => e.type === 'WOSTEP' && e.code === '40311111112222222003' && e.act === 'RECV') && (await S9()).wo.orders.CW001.nets[4].st === 'recv');
+  // a customer cancels one net: a manager takes it out
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
+  await p9.click('[data-wo-open="CW001"]');
+  await p9.click('[data-wo-out="2"]');
+  expect('take out asks why and says the order goes from 4 to 3', /goes from 4 to 3 nets/.test(await p9.textContent('#woFix')));
+  await p9.click('#woFix [data-sr="Customer cancelled"]'); await p9.click('#woFix [data-sa="go"]');
+  w9 = await S9();
+  expect('one net taken out: CW001 has 3 nets, the change goes to the sheet with its barcode and reason', w9.wo.orders.CW001.qty === 3 && !w9.wo.orders.CW001.nets[2] && w9.log.some((e) => e.type === 'WONETDEL' && e.order === 'CW001' && e.codes[0] === '6200002' && e.reason === 'Customer cancelled'));
+  await p9.click('[data-wo-open="CW001"]'); await p9.click('[data-wo-out="3"]');
+  expect('the last net of a customer order: it goes back to the order sheet', /last net of #6201/.test(await p9.textContent('#woFix')));
+  await p9.click('#woFix [data-sr="Customer cancelled"]'); await p9.click('#woFix [data-sa="go"]');
+  w9 = await S9();
+  expect('a customer order with no net left leaves CW001', w9.wo.orders.CW001.qty === 2 && w9.wo.orders.CW001.custom.subs.length === 2 && /2 customer orders/.test(await p9.textContent('.wo-tbl')));
+  expect('CW pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   await p9.close();
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 

@@ -140,6 +140,8 @@ tr:last-child td{border-bottom:none}
   #print-area .lbl{border:none;border-radius:0;page-break-after:always;break-after:page}
   #print-area .lbl:last-child{page-break-after:auto;break-after:auto} /* no blank label at the end (WOMQD004: 9 nets printed 10) */
 }
+/* LAST: nothing but the print area may take space on paper. The phone bottom bar's body padding (68px) printed one extra
+   blank label after the last one (pilot 2 Dec 2026: 12 labels gave 13). Keep this at the end of the file so it always wins. */
 @media (prefers-reduced-motion:no-preference){.feedback{transition:background .2s}}
 
 /* ---------- phone: worker picker, camera button, full-screen camera ---------- */
@@ -677,4 +679,9 @@ details[open]>.pl-sum::before{content:"▾"}
 @media (max-width:700px){
   body.has-bnav .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
   body.has-bnav .dash-scan{display:none}
+}
+@media print{
+  html,body{margin:0 !important;padding:0 !important;min-height:0 !important;height:auto !important}
+  body>*:not(#print-area){display:none !important}
+  #print-area{margin:0 !important;padding:0 !important}
 }
