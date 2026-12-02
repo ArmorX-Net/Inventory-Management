@@ -72,7 +72,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 17 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 18 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -130,7 +130,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 17', state().v === 17);
+expect('doGet says version 18', state().v === 18);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -375,7 +375,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 17 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 18 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -580,35 +580,48 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v17: a worker cannot send to production', !r.ok);
   r = call({ action: 'cussend', t: T.token, req: 'CQ-1', pick: [pk('#9001'), pk('#9002'), pk('403-1234567-7654321'), pk('#9003')] });
   const cord = (id) => get(T.token).wo.orders.find((o) => o.id === id);
-  expect('v17: sent: one work order per customer order, numbered C + order number', r.ok && r.orders.map((o) => o.id).join() === 'C9001,C9002,C40312345677654321' && r.refused.length === 1 && /wider/.test(r.refused[0].why));
-  expect('v17: a custom order: purpose Custom, ref = order number, one net per label', cord('C9002').purpose === 'Custom' && cord('C9002').ref === '#9002' && cord('C9002').nets.length === 3 && cord('C9002').custom.key === '9002');
+  expect('v18: sent together: ONE custom work order CW001 with every customer order inside', r.ok && r.orders.map((o) => o.id).join() === 'CW001' && r.refused.length === 1 && /wider/.test(r.refused[0].why));
+  const cw = cord('CW001');
+  expect('v18: CW001 holds 3 customer orders, 1 door and 4 windows, purpose Custom', cw.purpose === 'Custom' && cw.qty === 5 && cw.custom.subs.length === 3 && /3 customer orders · 1 door, 4 windows/.test(cw.note));
+  expect('v18: each net keeps its own barcode (order number + net number) and its customer order', cw.nets.map((n) => n[13]).join() === '9001001,9002001,9002002,9002003,40312345677654321001' && cw.nets[2][12] === '#9002');
+  expect('v18: the send answer carries the nets, so the labels print at once', r.orders[0].nets.length === 5);
   r = call({ action: 'cussend', t: T.token, req: 'CQ-1', pick: [pk('#9001')] });
-  expect('v17: the same send again (answer lost) makes nothing twice', r.again && get(T.token).wo.orders.filter((o) => /^C9001/.test(o.id)).length === 1);
+  expect('v18: the same send again (answer lost) makes nothing twice', r.again && r.orders[0].id === 'CW001' && get(T.token).wo.orders.filter((o) => /^CW/.test(o.id)).length === 1);
   const appCol = web.data[0].indexOf('App status');
-  expect('v17: an App status column is added at the end and filled on every row of the order', appCol === 17 && /^Sent to production · C9002 · 3 labels/.test(web.data[3][appCol]) && /^Sent to production/.test(web.data[4][appCol]) && /^Sent to production/.test(amz.data[1][amz.data[0].indexOf('App status')]));
+  expect('v18: an App status column is added at the end and filled on every row of each order', appCol === 17 && /^Sent to production · CW001 · 3 labels/.test(web.data[3][appCol]) && /^Sent to production · CW001 · 1 label /.test(web.data[2][appCol]) && /^Sent to production/.test(web.data[4][appCol]) && /^Sent to production · CW001/.test(amz.data[1][amz.data[0].indexOf('App status')]));
   expect('v17: no other cell of the order sheet changed', web.data[3].slice(0, 17).join('|') === '02/12/2026|Wed, 2 December, 2026|Order Received Paid|#9002|Secret Customer||Window|116|112|CM|GREY|2|3|4690|Grey|Ready|');
   cl = cusGet(T.token);
   expect('v17: sent orders leave the list', !cOf('#9001') && !cOf('#9002') && cl.sent >= 3);
   // window net: Cutting, Stitching, Packing, Ready to ship. Barcode = 9002 + net 002
   const wstep = (id, act, from, extra) => as(WK, [Object.assign({ id, type: 'WOSTEP', code: '9002002', act, from, t: at(110) }, extra || {})]);
   r = wstep('cuw1', 'RECV', [0, 'wait']); wstep('cuw2', 'DONE', [0, 'recv']); wstep('cuw3', 'RECV', [1, 'wait']); r = wstep('cuw4', 'DONE', [1, 'recv']);
-  expect('v17: a custom window net scanned by its barcode: after Stitching it goes straight to Packing', !r.refused.length && netRow('C9002-02/3')[4] === 4);
+  expect('v17: a custom window net scanned by its barcode: after Stitching it goes straight to Packing', !r.refused.length && netRow('9002002')[4] === 4);
   wstep('cuw5', 'RECV', [4, 'wait']); wstep('cuw6', 'DONE', [4, 'recv']);
   r = wstep('cuw7', 'RACKIN', [5, 'wait'], { loc: 'TOP' });
   expect('v17: a custom net never goes into stock', r.refused.length === 1 && /never goes into stock/.test(r.refused[0].why));
   r = wstep('cuw8', 'READY', [5, 'wait'], { dest: 'FBA' });
   expect('v17: a custom net cannot go to FBA', r.refused.length === 1);
   r = wstep('cuw9', 'READY', [5, 'wait'], { dest: 'Custom' });
-  expect('v17: Ready to ship', !r.refused.length && netRow('C9002-02/3')[5] === 'ready' && /^In production · 1 of 3 ready/.test(web.data[3][appCol]));
+  expect('v18: Ready to ship: the status of that customer order only', !r.refused.length && netRow('9002002')[5] === 'ready' && netRow('9002002')[19] === '#9002' && /^In production · 1 of 3 ready/.test(web.data[3][appCol]) && /^Sent to production/.test(web.data[2][appCol]));
   // door net: the 5 door steps
   const dcode = '9001001';
   [['cud1', 'RECV', [0, 'wait']], ['cud2', 'DONE', [0, 'recv']], ['cud3', 'RECV', [1, 'wait']], ['cud4', 'DONE', [1, 'recv']]].forEach((s) => { const q = as(WK, [{ id: s[0], type: 'WOSTEP', code: dcode, act: s[1], from: s[2], t: at(111) }]); if (q.refused.length) console.log(q.refused); });
-  expect('v17: a custom door net goes on to Stitch sides', netRow('C9001-01/1')[4] === 2);
+  expect('v17: a custom door net goes on to Stitch sides', netRow(dcode)[4] === 2);
   r = as(T.token, [{ id: 'cud5', type: 'WOSET', codes: [dcode], step: 5, status: 'wait', reason: 'test', t: at(112) }, { id: 'cud6', type: 'WOSTEP', code: dcode, act: 'READY', dest: 'Custom', from: [5, 'wait'], t: at(112) }]);
-  expect('v17: all nets of the order ready: the sheet says Ready to ship', !r.refused.length && /^Ready to ship/.test(web.data[2][appCol]));
+  expect('v18: all nets of one customer order ready: its rows say Ready to ship', !r.refused.length && /^Ready to ship/.test(web.data[2][appCol]));
   web.data.splice(1, 0, ['someone added a row above']); // the team inserts a row: the app finds the order again by its number
   r = as(WK, [{ id: 'cud7', type: 'WOSTEP', code: dcode, act: 'SHIP', from: [6, 'ready'], t: at(113) }]);
   expect('v17: rows moved in the order sheet: the status still goes on the right row', !r.refused.length && /^Shipped/.test(web.data[3][appCol]) && web.data[3][3] === '#9001');
+  // a customer cancels one net: a manager takes it out, the order gets smaller
+  r = as(WK, [{ id: 'cun0', type: 'WONETDEL', order: 'CW001', codes: ['9002003'], reason: 'Customer cancelled', t: at(113) }]);
+  expect('v18: a worker cannot take a net out', r.refused.length === 1 && /manager/.test(r.refused[0].why));
+  r = as(T.token, [{ id: 'cun1', type: 'WONETDEL', order: 'CW001', codes: ['9002003'], reason: 'Customer cancelled', t: at(113) }]);
+  expect('v18: a manager takes one net out: CW001 goes from 5 to 4 nets, the row is kept in "WO deleted"', !r.refused.length && cord('CW001').qty === 4 && !netRow('9002003') && sheets['WO deleted'].data.some((x) => /9002003/.test(x[4]) && x[2] === 'Customer cancelled'));
+  expect('v18: the other nets keep their barcodes and steps', netRow('9002002')[5] === 'ready' && netRow('9002001')[5] === 'wait' && cord('CW001').custom.subs.length === 3);
+  r = as(T.token, [{ id: 'cun1', type: 'WONETDEL', order: 'CW001', codes: ['9002001'], reason: 'again', t: at(113) }]);
+  expect('v18: the same take-out sent twice is done once', netRow('9002001'));
+  r = as(T.token, [{ id: 'cun2', type: 'WONETDEL', order: 'CW001', codes: ['40312345677654321001'], reason: 'Customer cancelled', t: at(114) }]);
+  expect('v18: the last net of a customer order taken out: that order leaves CW001 and its App status is cleared (it can be sent again)', !r.refused.length && cord('CW001').qty === 3 && cord('CW001').custom.subs.length === 2 && amz.data[1][amz.data[0].indexOf('App status')] === '');
   // replacement: the same order number again
   web.data.push(['03/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', '#9001', 'Secret Customer', '', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '', '', 'Ready']);
   web.data.push(['03/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', 'Replacement\n#9001', 'Secret Customer', '', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '', 'Replacement', 'Ready']);
@@ -616,10 +629,18 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   const twice = cl.orders.filter((o) => o.id === '#9001');
   expect('v17: the same order number again is stopped unless it says Replacement', twice.length === 2 && /Already sent/.test(twice[0].problems.join()) && !twice[1].problems.length && twice[1].rep === 1);
   r = call({ action: 'cussend', t: T.token, pick: [{ tab: twice[1].tab, row: twice[1].row, id: '#9001' }] });
-  expect('v17: a replacement is order C9001R1 and its net numbers go on (barcode 9001002)', r.ok && r.orders[0].id === 'C9001R1' && !as(WK, [{ id: 'cur1', type: 'WOSTEP', code: '9001002', act: 'RECV', from: [0, 'wait'], t: at(114) }]).refused.length);
-  r = as(T.token, [{ id: 'cudel', type: 'WODELETE', orders: ['C9001R1'], reason: 'test', t: at(115) }]);
-  expect('v17: a deleted custom order frees its rows in the order sheet (App status cleared)', !r.refused.length && web.data[web.data.length - 1][appCol] === '');
+  expect('v18: the next send is CW002; a replacement goes on counting the net numbers (barcode 9001002)', r.ok && r.orders[0].id === 'CW002' && r.orders[0].custom.subs[0].rep === 1 && !as(WK, [{ id: 'cur1', type: 'WOSTEP', code: '9001002', act: 'RECV', from: [0, 'wait'], t: at(114) }]).refused.length);
+  r = as(T.token, [{ id: 'cudel', type: 'WODELETE', orders: ['CW002'], reason: 'test', t: at(115) }]);
+  expect('v18: a deleted custom order frees its rows in the order sheet (App status cleared)', !r.refused.length && web.data[web.data.length - 1][appCol] === '');
+  r = as(T.token, [{ id: 'cun3', type: 'WONETDEL', order: 'CW001', codes: ['9001001', '9002001', '9002002'], reason: 'test', t: at(116) }]);
+  expect('v18: every net taken out: the work order is gone', !r.refused.length && !cord('CW001'));
   expect('v17: an unknown number is not a work order net', as(WK, [{ id: 'cux', type: 'WOSTEP', code: '1234567', act: 'RECV', from: [0, 'wait'], t: at(116) }]).refused.length === 1);
+  // a version 17 pilot order (one customer order per work order) still scans and tracks
+  const W17 = sheets['Work orders'];
+  W17.data.push(['C5555', 'CU-W-50x40-CM-WHITE-3000-C', '', 1, new Date(), 'T', '', 'open', '', 0, 0, '', 'old', 'Custom', '#5555', 'CU-W-50x40-CM-WHITE-3000-C:1', 0, 0, '', 0, JSON.stringify({ src: WEB, id: '#5555', key: '5555', off: 0, rep: 0, ship: '', rows: [99], st: '' })]);
+  sheets['WO nets'].data.push(['C5555-01/1', 'C5555', 1, 'CU-W-50x40-CM-WHITE-3000-C', 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', '', '', '']);
+  r = as(WK, [{ id: 'cuold', type: 'WOSTEP', code: '5555001', act: 'RECV', from: [0, 'wait'], t: at(117) }]);
+  expect('v18: a pilot order from version 17 (C5555) still scans by its barcode', !r.refused.length && netRow('C5555-01/1')[5] === 'recv');
   sheets.Snapshots.data.splice(1); // the snapshot tests below start with no copies
 }
 
