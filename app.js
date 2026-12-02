@@ -544,7 +544,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     }
     if (code === '2F') code = FLOOR2; // labels printed before 11 Nov 2026
     var woBox = sess.await === 'woloc' && sess.woc && (BOXES[code] || code === FLOOR2);
-    if (sess.woc && !woBox && !/^WOMQD/.test(code)) { sess.woc = null; if (sess.await === 'woloc') sess.await = null; } // a work order card closes on any other scan
+    if (sess.woc && !woBox && !/^WOMQD/.test(code) && !/^\d{7,}$/.test(code)) { sess.woc = null; if (sess.await === 'woloc') sess.await = null; } // a work order card closes on any other scan
     var adj = document.getElementById('adjust'); if (adj && !/^\d+$/.test(code) && !woBox) adj.innerHTML = '';
     if (woBox) { woRackScan(code); return; } // rack-in: the box for the work order net just scanned
     if (/^EMP-\d+$/.test(code)) {
@@ -565,7 +565,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (m && m[1] === 'BOXCOUNT' && !sheetNew()) { fb(OLD_SHEET + 'use the count sheet on the Stock page.', 'bad'); return; }
     if (m) { sess.mode = m[1]; sess.await = null; sess.wo = null; sess.bc = null; fb(esc(m[1] === 'BOXCOUNT' ? 'BOX RECOUNT' : m[1]) + ' mode on. ' + esc(MODE_HELP[m[1]]) + (m[1] === 'BOXCOUNT' ? ' ' + countProgressText() : ''), 'ok'); paint(); return; }
     if (/reason$/.test(sess.await || '')) { fb('Tap a reason first, or scan CANCEL.', 'bad'); return; }
-    if (/^WOMQD/.test(code)) { woScan(code); return; } // a work order net: show where it is and its next step
+    if (/^WOMQD/.test(code) || /^\d{7,}$/.test(code)) { woScan(code); return; } // a work order net (a custom net: 7+ digits): show where it is and its next step
     var q = /^QTY-(\d+)$/.exec(code) || (/^\d+$/.test(code) ? [code, code] : null);
     if (q) { applyQty(parseInt(q[1], 10)); return; }
     if (/^WO-\d+$/.test(code)) { if (paMode() && S.batches[code] && sess.pa) { paChoose(BY_ID[S.batches[code].net], null); return; } scanBatch(code); return; } // IN / OUT: a batch label fills in the size and colour
@@ -2170,12 +2170,26 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // Where an order's nets go after Packing (owner 23 Nov 2026, Code.gs version 14). Rack and Top go into stock with a box scan;
   // FBA, Bulk and Hold are "Ready": kept apart, never in stock, until a manager moves them to the racks or they are shipped.
   var WO_PURP = [['Rack', 'Rack boxes (adds to stock)'], ['Top', 'Top of the racks (adds to stock)'], ['FBA', 'FBA shipment (not in stock)'], ['Bulk', 'Bulk buyer (not in stock)'], ['Hold', 'Hold, keep aside (not in stock)']];
-  function woApart(p) { return p === 'FBA' || p === 'Bulk' || p === 'Hold'; }
+  function woApart(p) { return p === 'FBA' || p === 'Bulk' || p === 'Hold' || p === 'Custom'; }
+  // ---- custom size orders (owner 2 Dec 2026, Code.gs version 17, pilot): orders the team keeps in their order sheet. One work order per
+  // customer order (C6128 = website order #6128), one Small label per net. Net ID CU-<D|W>-<height>x<width>-<unit>-<colour>-<velcro>-<R|C>.
+  // Barcode = the order number's digits + the net number in 3 digits (6128002 = #6128, net 2). Doors: the 5 door steps. Windows: Cutting,
+  // Stitching, Packing. After Packing: Ready to ship (never stock), then Shipped.
+  var CUS_V = 17;
+  function cusOn() { return !sheetOn() || (S.sheetV || 0) >= CUS_V; }
+  function cusNet(id) { var m = /^CU-([DW])-([\d.]+)x([\d.]+)-([A-Z]+)-([A-Z]+)-([\d.]+)-([RC])$/.exec(String(id || '')); return m ? { door: m[1] === 'D', h: m[2], w: m[3], unit: m[4], col: m[5], vel: m[6] === '0' ? '' : m[6], royal: m[7] === 'R' } : null; }
+  function cusWin(id) { var c = cusNet(id); return !!(c && !c.door); }
+  function cusTitle(c) { return c.door ? (c.royal ? 'ROYAL DOOR NET' : 'CLASSIC DOOR NET') : 'CUSTOM WINDOW NET'; }
+  function cusName(id) { var c = cusNet(id); return c ? (c.door ? (c.royal ? 'Royal door' : 'Classic door') : 'Window') + ' H ' + c.h + ' × W ' + c.w + ' ' + c.unit + ' · ' + c.col.charAt(0) + c.col.slice(1).toLowerCase() : id; }
+  function woNetText(id) { var n = BY_ID[id]; return n ? netLabel(n) : cusName(id); }
+  function cusBar(o, x) { var c = o.custom || {}; return String(c.key || '') + woPad((c.off || 0) + x.no, 3); } // the barcode of a custom net
+  function woStepName(id, s) { return cusWin(id) && s === 1 ? 'Stitching' : WO_STEPS[s]; }
+  function woStepsOf(id) { return cusWin(id) ? [0, 1, 4] : [0, 1, 2, 3, 4]; } // the steps a net goes through before the last one
   function woMixOn() { return !sheetOn() || (S.sheetV || 0) >= WOMIX_V; }
-  function woGoes(d, ref) { return (d === 'FBA' ? 'FBA' : d === 'Bulk' ? 'bulk buyer' : d === 'Hold' ? 'hold' : d === 'Top' ? 'top of the racks' : 'rack boxes') + (ref ? ' ' + ref : ''); }
-  function woPurShort(o) { return o.purpose === 'Rack' || !o.purpose ? 'Rack' : o.purpose === 'Top' ? 'Top of racks' : o.purpose === 'Bulk' ? 'Bulk buyer' + (o.ref ? ' · ' + o.ref : '') : o.purpose + (o.ref ? ' · ' + o.ref : ''); }
+  function woGoes(d, ref) { return (d === 'Custom' ? 'shipping to the customer,' : d === 'FBA' ? 'FBA' : d === 'Bulk' ? 'bulk buyer' : d === 'Hold' ? 'hold' : d === 'Top' ? 'top of the racks' : 'rack boxes') + (ref ? ' ' + ref : ''); }
+  function woPurShort(o) { return o.purpose === 'Rack' || !o.purpose ? 'Rack' : o.purpose === 'Top' ? 'Top of racks' : o.purpose === 'Custom' ? 'Customer ' + (o.ref || '') : o.purpose === 'Bulk' ? 'Bulk buyer' + (o.ref ? ' · ' + o.ref : '') : o.purpose + (o.ref ? ' · ' + o.ref : ''); }
   function woNetId(o, x) { return (x && x.net) || o.net; }
-  function woWhat(o) { var ls = o.lines || []; if (ls.length > 1) return ls.length + ' sizes'; var n = BY_ID[ls.length ? ls[0].net : o.net]; return n ? netLabel(n) : o.net; }
+  function woWhat(o) { var ls = o.lines || []; if (o.purpose === 'Custom') return 'Custom ' + (o.ref || '') + (ls.length > 1 ? ' · ' + ls.length + ' sizes' : ' · ' + cusName(ls[0] ? ls[0].net : o.net)); if (ls.length > 1) return ls.length + ' sizes'; var n = BY_ID[ls.length ? ls[0].net : o.net]; return n ? netLabel(n) : o.net; }
   var REJECT_REASONS = ['Torn or damaged', 'Cut wrong', 'Stitching wrong', 'Wrong size', 'Other'];
   var BACK_REASONS = ['Cut wrong', 'Stitching wrong', 'Finishing wrong', 'Other'];
   function woOn() { return !sheetOn() || (S.sheetV || 0) >= WO_V; }
@@ -2183,11 +2197,20 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function canOrders() { return can('Manager') || !!(S.wo && S.wo.rights && S.wo.rights.me); }
   function woPad(n, w) { n = String(n); while (n.length < w) n = '0' + n; return n; }
   function woParse(code) {
+    var dg = /^\d{7,}$/.exec(String(code || '').trim());
+    if (dg) { // a custom net: order number + net number
+      var key = dg[0].slice(0, -3), g = Number(dg[0].slice(-3)), hit = null, os = woState().orders;
+      Object.keys(os).forEach(function (k) { var o = os[k], c = o.custom; if (c && c.key === key && g > (c.off || 0) && g <= (c.off || 0) + o.qty) hit = o; });
+      if (!hit) return { base: dg[0], order: '', no: 0, label: 1e6, cus: true };
+      var no = g - (hit.custom.off || 0);
+      return { base: woBase(hit, no), order: hit.id, no: no, label: 1e6, cus: true };
+    }
     var m = /^(WOMQD\d{3,})-(\d+)\/(\d+)(?:-R(\d+))?$/.exec(String(code || '').trim().toUpperCase());
     return m ? { base: m[1] + '-' + m[2] + '/' + m[3], order: m[1], no: Number(m[2]), label: m[4] ? Number(m[4]) : 1 } : null;
   }
   function woBase(o, no) { return o.id + '-' + woPad(no, Math.max(2, String(o.qty).length)) + '/' + o.qty; }
   function woCode(o, x) { return woBase(o, x.no) + (x.label > 1 ? '-R' + x.label : ''); }
+  function woShowCode(o, x) { return o.purpose === 'Custom' ? (o.ref || o.id) + ' · net ' + x.no + '/' + o.qty : woCode(o, x); } // what people read for a net
   function woFind(p) { var o = p && woState().orders[p.order], x = o && o.nets ? o.nets[p.no] : null; return x && woBase(o, p.no) === p.base ? { o: o, x: x } : null; }
   function woDate(iso) { var d = new Date(iso); return woPad(d.getMonth() + 1, 2) + woPad(d.getDate(), 2) + String(d.getFullYear()).slice(2); } // 112326 = 23 Nov 2026
   function woWhen(iso) { if (!iso) return ''; var d = new Date(iso); return (isToday(iso) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ') + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
@@ -2198,13 +2221,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (x.st === 'rejected') return 'Rejected' + (x.note ? ': ' + x.note : '') + (who ? ' · by ' + who : '');
     if (x.st === 'ready') return 'Ready for ' + woGoes(x.dest, x.ref) + ' · not in stock' + (who ? ' · by ' + who : '');
     if (x.st === 'shipped') return 'Shipped (' + woGoes(x.dest, x.ref) + ')' + (who ? ' · by ' + who : '');
-    if (x.st === 'recv') return 'At ' + WO_STEPS[x.step] + ' · received by ' + who;
+    if (x.st === 'recv') return 'At ' + woStepName(x.net, x.step) + ' · received by ' + who;
     if (x.step === WO_RACK && o && woApart(o.purpose)) return 'Packed · goes to ' + woGoes(o.purpose, o.ref) + (who ? ' · last step by ' + who : '');
-    return 'Waiting for ' + WO_STEPS[x.step] + (who ? ' · last step by ' + who : '');
+    return 'Waiting for ' + woStepName(x.net, x.step) + (who ? ' · last step by ' + who : '');
   }
   function woNext(x, o) { // the one next step for this net
-    if (x.st === 'wait' && x.step < WO_RACK) return { act: 'RECV', say: WO_STEPS[x.step] + ': received' };
-    if (x.st === 'recv') return { act: 'DONE', say: WO_STEPS[x.step] + ': done' };
+    if (x.st === 'wait' && x.step < WO_RACK) return { act: 'RECV', say: woStepName(x.net, x.step) + ': received' };
+    if (x.st === 'recv') return { act: 'DONE', say: woStepName(x.net, x.step) + ': done' };
     if (x.st === 'wait' && x.step === WO_RACK) return o && woApart(o.purpose) ? { act: 'READY', say: 'Ready for ' + woGoes(o.purpose, o.ref) } : { act: 'RACKIN', say: 'Rack-in' };
     if (x.st === 'ready') return { act: 'SHIP', say: 'Shipped' };
     return null;
@@ -2213,7 +2236,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var out = { orders: {}, rights: w.rights || { me: false, ids: [] }, daily: w.daily || [] };
     (w.orders || []).forEach(function (o) {
       var x = { id: o.id, net: o.net, qty: o.qty, created: o.created, by: o.by, due: o.due || '', state: o.state, finished: o.finished || '', racked: o.racked || 0, rejected: o.rejected || 0, note: o.note || '', nets: null,
-        purpose: o.purpose || 'Rack', ref: o.ref || '', lines: o.lines && o.lines.length ? o.lines : [{ net: o.net, qty: o.qty }], ready: o.ready || 0, shipped: o.shipped || 0, wait: !!o.wait, owed: o.owed || 0 };
+        purpose: o.purpose || 'Rack', ref: o.ref || '', lines: o.lines && o.lines.length ? o.lines : [{ net: o.net, qty: o.qty }], ready: o.ready || 0, shipped: o.shipped || 0, wait: !!o.wait, owed: o.owed || 0, custom: o.custom || null };
       if (o.nets) { x.nets = {}; o.nets.forEach(function (a) { x.nets[a[0]] = { no: a[0], step: a[1], st: a[2], by: a[3], at: a[4], box: a[5], label: a[6] || 1, rw: a[7] || 0, db: (a[8] || []).slice(), note: a[9] || '', net: a[10] || o.net, dest: a[11] || '', ref: a[12] || '' }; }); }
       out.orders[o.id] = x;
     });
@@ -2229,7 +2252,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   function woLocal(x, act, who, e, o) { // the same change the sheet makes, so this phone shows it at once (also offline)
     if (act === 'RECV') x.st = 'recv';
-    else if (act === 'DONE') { x.db[x.step] = who; x.step += 1; x.st = 'wait'; }
+    else if (act === 'DONE') { x.db[x.step] = who; x.step = cusWin(x.net) && x.step === 1 ? 4 : x.step + 1; x.st = 'wait'; }
     else if (act === 'RACKIN') { x.step = 6; x.st = 'racked'; x.box = e.loc; x.dest = e.loc === FLOOR2 ? 'Top' : 'Rack'; }
     else if (act === 'READY') { x.step = 6; x.st = 'ready'; x.dest = e.dest; x.ref = e.ref != null ? e.ref : (o && o.purpose === e.dest ? o.ref || '' : ''); }
     else if (act === 'SHIP') x.st = 'shipped';
@@ -2298,6 +2321,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
 
   // ---- labels: Small 50 x 25 mm (or Large 4 x 6 in): size and colour, barcode, the code and the date. Nothing else. ----
   function woLabel(o, x) {
+    if (o.purpose === 'Custom') return cusLabel(o, x);
     var n = BY_ID[woNetId(o, x)], code = woCode(o, x), el = document.createElement('div');
     el.className = 'lbl lbl-wo';
     el.innerHTML = '<div class="wl-net"><span class="wl-size">' + esc(n ? n.size : woNetId(o, x)) + '</span> <span class="wl-col">' + esc(n ? n.color.toUpperCase() : '') + '</span></div>' +
@@ -2305,7 +2329,21 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     barcode(el.querySelector('.bc'), code, null, '9mm');
     return el;
   }
-  function woPrint(o, list, done) { printLabels(list.map(function (x) { return woLabel(o, x); }), '50x25', done); }
+  function woPrint(o, list, done) { if (o.purpose === 'Custom') { cusPrint(list.map(function (x) { return woLabel(o, x); }), done); return; } printLabels(list.map(function (x) { return woLabel(o, x); }), '50x25', done); }
+  // a custom net's label, Small 50 x 25 mm only (owner 2 Dec 2026): title, order number + net number, barcode, size with unit and colour,
+  // shipment date and velcro roll size (windows). Solid black.
+  function cusLabel(o, x) {
+    var c = cusNet(woNetId(o, x)) || {}, cu = o.custom || {}, el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipShort(cu.ship);
+    el.className = 'lbl lbl-cus';
+    el.innerHTML = '<div class="cl-top"><span class="cl-title">' + esc(cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + '</span><span class="cl-no">' + x.no + '/' + o.qty + '</span></div>' +
+      '<div class="cl-id">' + esc(o.ref || cu.id || '') + '</div><svg class="bc"></svg>' +
+      '<div class="cl-size">H ' + esc(c.h) + ' × W ' + esc(c.w) + ' ' + esc(c.unit) + ' · ' + esc(c.col) + '</div>' +
+      '<div class="cl-foot">' + (sd ? '<span>Ship ' + esc(sd) + '</span>' : '') + (c.vel ? '<span>Velcro ' + esc(c.vel) + '</span>' : '') + '</div>';
+    barcode(el.querySelector('.bc'), bar, null, '6.5mm');
+    return el;
+  }
+  function cusShipShort(s) { var m = /(\d{1,2})\s+([A-Za-z]{3})/.exec(String(s || '')); return m ? m[1] + ' ' + m[2] : ''; }
+  function cusPrint(nodes, done) { if (!nodes.length) return; printNow(nodes, 'S'); if (done) done(); } // custom labels: always Small
 
   // ---- the scan station: a WO label shows the net, where it is, and the one next step ----
   function woScan(code) {
@@ -2313,6 +2351,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var p = woParse(code);
     if (!p) { fb('<b>' + esc(code) + '</b> is not a work order label.', 'bad'); return; }
     var f = woFind(p);
+    if (!f && p.cus && !p.order) { fb('<b>' + esc(code) + '</b> is not a net on this phone. A custom size label? Wait a few seconds and scan it again.', 'bad'); if (sheetOn()) pull(); return; }
     if (!f) { fb('Work order net <b>' + esc(p.base) + '</b> is not on this phone yet. Wait a few seconds and scan it again. Still the same? Its work order may have been deleted: give the net to the manager.', 'bad'); if (sheetOn()) pull(); return; }
     if (p.label < f.x.label) { fb('<b>Old label.</b> ' + esc(code) + ' was printed again, so it no longer works. Use the new label: <b>' + esc(woCode(f.o, f.x)) + '</b>.', 'bad'); return; }
     sess.mode = null; sess.bc = null; sess.net = null; sess.await = null; sess.pa = null;
@@ -2321,15 +2360,15 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   function woCard(problem) {
     var adj = document.getElementById('adjust'), c = sess.woc, f = c && woFind(c.p); if (!adj || !f) return;
-    var o = f.o, x = f.x, n = BY_ID[woNetId(o, x)], nx = woNext(x, o), h = '<div class="pa pa-card wo-card"><div class="pa-net"><span class="sw sw-' + esc(n ? n.color : '') + '"></span>' + esc(n ? netLabel(n).replace('x', ' × ') : woNetId(o, x)) + '</div>' +
-      '<div class="wo-code">' + esc(woCode(o, x)) + '</div><div class="wo-now">' + esc(woWhere(x, o)) + '</div>';
+    var o = f.o, x = f.x, n = BY_ID[woNetId(o, x)], nx = woNext(x, o), h = '<div class="pa pa-card wo-card"><div class="pa-net"><span class="sw sw-' + esc(n ? n.color : '') + '"></span>' + esc(n ? netLabel(n).replace('x', ' × ') : woNetText(woNetId(o, x))) + '</div>' +
+      '<div class="wo-code">' + esc(woShowCode(o, x)) + '</div><div class="wo-now">' + esc(woWhere(x, o)) + '</div>';
     sess.await = null;
     // the last step after Packing follows where the order goes (the worker can change it); a manager can move a ready net to the racks
     var last = x.st === 'wait' && x.step === WO_RACK, moving = x.st === 'ready' && c.move && can('Manager'), dest = moving ? (c.dest === 'Top' ? 'Top' : 'Rack') : (c.dest || o.purpose || 'Rack');
-    var pick = '<button type="button" class="linkbtn wo-pl" data-wo-where="1">Going somewhere else?</button>';
+    var pick = o.purpose === 'Custom' ? '' : '<button type="button" class="linkbtn wo-pl" data-wo-where="1">Going somewhere else?</button>';
     if (problem) {
       h += '<div class="pa-step">What is wrong?</div><button type="button" class="act wo-rej" data-wo-rej="1">Reject: the net is damaged</button>' +
-        (x.step > 0 ? '<div class="pa-step">Send back for rework to</div><div class="acts-g">' + WO_STEPS.slice(0, Math.min(x.step, WO_RACK)).map(function (s, k) { return '<button type="button" class="act" data-wo-back="' + k + '">' + esc(s) + '</button>'; }).join('') + '</div>' : '') +
+        (x.step > 0 ? '<div class="pa-step">Send back for rework to</div><div class="acts-g">' + woStepsOf(x.net).filter(function (k) { return k < Math.min(x.step, WO_RACK); }).map(function (k) { return '<button type="button" class="act" data-wo-back="' + k + '">' + esc(woStepName(x.net, k)) + '</button>'; }).join('') + '</div>' : '') +
         '<button type="button" class="act ghost" data-wo-card="1">Back</button>';
     } else if ((last || moving) && c.choose) {
       h += '<div class="pa-step">Where is this net going?</div><div class="acts-g wo-dests">' + WO_PURP.filter(function (p) { return !moving || !woApart(p[0]); }).map(function (p) { return '<button type="button" class="act' + (p[0] === dest ? ' wo-go' : '') + '" data-wo-dest="' + p[0] + '">' + esc(p[1]) + '</button>'; }).join('') + '</div>' +
@@ -2350,7 +2389,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     } else if (x.st === 'ready') {
       h += '<div class="wo-help">Has this net left the warehouse for ' + esc(woGoes(x.dest, x.ref)) + '? Tap <b>Shipped</b>. Still here? Leave it. ' + tipBtn('WOSHIP') + '</div>' +
         '<button type="button" class="act wo-go" data-wo="SHIP">Shipped</button>' +
-        (can('Manager') ? '<button type="button" class="act ghost" data-wo-move="1">Manager: move it to the racks (adds to stock)</button>' : '');
+        (can('Manager') && o.purpose !== 'Custom' ? '<button type="button" class="act ghost" data-wo-move="1">Manager: move it to the racks (adds to stock)</button>' : '');
     } else if (nx) {
       h += '<div class="wo-help">' + woHelp(x) + ' ' + tipBtn(nx.act === 'RECV' ? 'WORECV' : 'WODONE') + '</div>' +
         '<button type="button" class="act wo-go" data-wo="' + nx.act + '">' + esc(nx.say) + '</button>';
@@ -2369,14 +2408,14 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       else if (d.woDest) { c.dest = d.woDest; c.choose = false; woCard(false); }
       else if (d.woMove) { c.move = true; c.dest = 'Rack'; woCard(false); }
       else if (d.woRej) { sess.await = 'reason'; paint(); fb('Why is it rejected? <b>Tap a reason.</b>', 'warn'); reasonPicker(REJECT_REASONS, function (r) { sess.await = null; woDo('REJECT', { reason: r }); }); }
-      else if (d.woBack) { var to = +d.woBack; sess.await = 'reason'; paint(); fb('Back to <b>' + esc(WO_STEPS[to]) + '</b>. Why? <b>Tap a reason.</b>', 'warn'); reasonPicker(BACK_REASONS, function (r) { sess.await = null; woDo('BACK', { to: to, reason: r }); }); }
+      else if (d.woBack) { var to = +d.woBack; sess.await = 'reason'; paint(); fb('Back to <b>' + esc(woStepName(x.net, to)) + '</b>. Why? <b>Tap a reason.</b>', 'warn'); reasonPicker(BACK_REASONS, function (r) { sess.await = null; woDo('BACK', { to: to, reason: r }); }); }
       if (!TOUCH) refocus();
     };
-    fb(esc(n ? netLabel(n) : woNetId(o, x)) + ' · ' + esc(woCode(o, x)) + '. ' + (problem ? 'Tap what is wrong.' : sess.await === 'woloc' ? 'Scan the box label.' : c.choose ? 'Tap where it is going.' : last ? 'Tap <b>Ready</b>.' : nx ? 'Tap <b>' + esc(nx.say) + '</b>.' : esc(woWhere(x, o)) + '.'), x.st === 'rejected' ? 'warn' : 'ok');
+    fb(esc(woNetText(woNetId(o, x))) + ' · ' + esc(woShowCode(o, x)) + '. ' + (problem ? 'Tap what is wrong.' : sess.await === 'woloc' ? 'Scan the box label.' : c.choose ? 'Tap where it is going.' : last ? 'Tap <b>Ready</b>.' : nx ? 'Tap <b>' + esc(nx.say) + '</b>.' : esc(woWhere(x, o)) + '.'), x.st === 'rejected' ? 'warn' : 'ok');
     paint(); showOnPhone('adjust');
   }
   function woHelp(x) { // one plain line for someone using the app for the first time
-    var s = WO_STEPS[x.step], nxt = WO_STEPS[x.step + 1];
+    var s = woStepName(x.net, x.step), nxt = cusWin(x.net) && x.step === 1 ? 'Packing' : WO_STEPS[x.step + 1];
     if (x.st === 'wait') return 'Got this net for <b>' + esc(s) + '</b>? Tap <b>Received</b> now. When you have finished it, scan it again and tap <b>Done</b>.';
     return 'Finished <b>' + esc(s) + '</b> on this net? Tap <b>Done</b>. It then goes to <b>' + esc(nxt === 'Rack-in' ? 'the last step (box, or ready to ship)' : nxt) + '</b>. Not finished yet? Leave it.';
   }
@@ -2390,8 +2429,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var c = sess.woc, f = c && woFind(c.p); if (!f) return;
     var o = f.o, x = f.x, id = woNetId(o, x), n = BY_ID[id], prev = clone(x), from = [x.step, x.st], step = x.step, moved = act === 'RACKIN' && x.st === 'ready';
     if (act === 'READY') e.dest = e.dest || o.purpose;
-    var said = act === 'RECV' ? WO_STEPS[step] + ': received' : act === 'DONE' ? WO_STEPS[step] + ': done' : act === 'RACKIN' ? (moved ? 'Moved to the rack ' : 'Rack-in ') + (e.loc === FLOOR2 ? 'top of the rack' : e.loc) :
-      act === 'READY' ? 'Ready for ' + woGoes(e.dest, e.dest === o.purpose ? o.ref : '') : act === 'SHIP' ? 'Shipped (' + woGoes(x.dest, x.ref) + ')' : act === 'REJECT' ? 'Rejected (' + e.reason + ')' : 'Back to ' + WO_STEPS[e.to] + ' (' + e.reason + ')';
+    var said = act === 'RECV' ? woStepName(id, step) + ': received' : act === 'DONE' ? woStepName(id, step) + ': done' : act === 'RACKIN' ? (moved ? 'Moved to the rack ' : 'Rack-in ') + (e.loc === FLOOR2 ? 'top of the rack' : e.loc) :
+      act === 'READY' ? 'Ready for ' + woGoes(e.dest, e.dest === o.purpose ? o.ref : '') : act === 'SHIP' ? 'Shipped (' + woGoes(x.dest, x.ref) + ')' : act === 'REJECT' ? 'Rejected (' + e.reason + ')' : 'Back to ' + woStepName(id, e.to) + ' (' + e.reason + ')';
     var ev = { type: 'WOSTEP', who: sess.emp, code: c.code, order: o.id, act: act, from: from, net: id, note: said + ' · ' + woBase(o, x.no) };
     if (e.loc) ev.loc = e.loc; if (e.reason) ev.reason = e.reason; if (e.to != null) ev.to = e.to; if (e.dest) ev.dest = e.dest;
     var r = { wo: { order: o.id, no: x.no, prev: prev } };
@@ -2407,7 +2446,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     ev = addLog(ev); remember(ev, r); save();
     sess.woc = null; sess.await = null;
     var adj = document.getElementById('adjust'); if (adj) adj.innerHTML = '';
-    fb('✓ <b>' + esc(said) + '</b> · ' + esc(n ? netLabel(n) : id) + ' · ' + esc(woBase(o, x.no)) + (act === 'RACKIN' ? ' · ' + onHand(id) + ' in stock' : act === 'READY' ? ' · not in stock' : '') + (owed ? '. <b>' + owed + ' owed, ship first.</b>' : '') + '. <b>Scan the next net.</b>', act === 'REJECT' || act === 'BACK' ? 'warn' : 'ok');
+    fb('✓ <b>' + esc(said) + '</b> · ' + esc(woNetText(id)) + ' · ' + esc(o.purpose === 'Custom' ? woShowCode(o, x) : woBase(o, x.no)) + (act === 'RACKIN' ? ' · ' + onHand(id) + ' in stock' : act === 'READY' ? ' · not in stock' : '') + (owed ? '. <b>' + owed + ' owed, ship first.</b>' : '') + '. <b>Scan the next net.</b>', act === 'REJECT' || act === 'BACK' ? 'warn' : 'ok');
     paint();
   }
 
@@ -2450,10 +2489,81 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       take(d.orders);
     }).catch(function () { msg.textContent = 'No internet: the order was not made. Making an order needs the internet, because each order gets the next number. Scanning nets works without it. Try again when you are online.'; });
   }
+
+  // ---- Custom size orders card (Work orders page): reads the order sheet, a manager ticks orders and sends them to production ----
+  var cusView = { data: null, tick: {}, busy: false, msg: '' };
+  function cusCardHtml() {
+    if (!sheetOn() || !cusOn() || !canOrders()) return '';
+    return '<div class="card cus-card" id="cusCard"><div class="row" style="justify-content:space-between;align-items:center"><h3>Custom size orders</h3><button type="button" class="btn" id="cusLoad">Check the order sheet</button></div>' +
+      '<div class="small muted">Orders marked <b>Ready</b> in the Production column of the order sheet. Tick them and send them to production: one label per net.</div><div id="cusBox"></div></div>';
+  }
+  function cusLoad() {
+    cusView.busy = true; cusView.msg = 'Reading the order sheet…'; cusPaint();
+    fetch(sheetUrl() + '?t=' + encodeURIComponent(S.auth.t) + '&custom=1').then(function (r) { return r.json(); }).then(function (d) {
+      cusView.busy = false; cusView.msg = d.ok ? '' : (d.auth ? 'Please sign in again.' : d.error || 'Could not read the order sheet.'); cusView.data = d.ok ? d : { admin: !!d.admin, orders: [], tabs: d.tabs || [], tabErr: [] };
+      Object.keys(cusView.tick).forEach(function (k) { if (!(d.orders || []).some(function (o) { return cusPickKey(o) === k && !o.problems.length; })) delete cusView.tick[k]; });
+      cusPaint();
+    }).catch(function () { cusView.busy = false; cusView.msg = 'No internet: the order sheet can only be read online.'; cusPaint(); });
+  }
+  function cusPickKey(o) { return o.tab + '|' + o.row + '|' + o.id; }
+  function cusLineText(l) { return (l.door ? (l.royal ? 'Royal door' : 'Classic door') : 'Window') + ' H ' + l.h + ' × W ' + l.w + ' ' + l.unit + ' · ' + String(l.col).charAt(0) + String(l.col).slice(1).toLowerCase() + (l.qty > 1 ? ' · ' + l.qty + ' nets' : '') + (l.vel ? ' · velcro ' + l.vel : ''); }
+  function cusPaint() {
+    var box = document.getElementById('cusBox'); if (!box) return;
+    var d = cusView.data, h = cusView.msg ? '<div class="small"><b>' + esc(cusView.msg) + '</b></div>' : '';
+    if (d) {
+      var os = d.orders || [], ok = os.filter(function (o) { return !o.problems.length; }), bad = os.filter(function (o) { return o.problems.length; });
+      var ticked = ok.filter(function (o) { return cusView.tick[cusPickKey(o)]; }), nets = ticked.reduce(function (a, o) { return a + o.total; }, 0);
+      (d.tabErr || []).forEach(function (e) { h += '<div class="small"><b>' + esc(e) + '</b></div>'; });
+      h += '<div class="small">' + ok.length + ' ready to send' + (bad.length ? ' · <b>' + bad.length + ' to fix in the sheet</b>' : '') + ' · ' + (d.hold || 0) + ' on hold · ' + (d.sent || 0) + ' already sent</div>';
+      if (ok.length) h += '<label class="chk"><input type="checkbox" id="cusAll"' + (ticked.length === ok.length ? ' checked' : '') + '> Tick all</label>';
+      h += os.map(function (o) {
+        var k = cusPickKey(o), p = o.problems.length;
+        return '<div class="cus-o' + (p ? ' cus-bad' : '') + '"><label class="cus-h">' + (p ? '<span class="pill p-bad">Fix</span>' : '<input type="checkbox" data-cus-tick="' + esc(k) + '"' + (cusView.tick[k] ? ' checked' : '') + '>') +
+          ' <b>' + esc(o.id) + '</b>' + (o.rep ? ' <span class="pill p-warn">Replacement R' + o.rep + '</span>' : '') + ' <span class="small">· ship ' + esc(cusShipShort(o.ship) || o.ship || '?') + ' · ' + o.total + ' net' + (o.total > 1 ? 's' : '') + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></label>' +
+          '<div class="small cus-l">' + o.lines.map(function (l) { return esc(cusLineText(l)); }).join('<br>') + '</div>' +
+          (p ? '<div class="small cus-p">' + o.problems.map(function (x) { return '• ' + esc(x); }).join('<br>') + '</div>' : '') + '</div>';
+      }).join('');
+      if (!os.length && !(d.tabErr || []).length && !cusView.msg) h += '<div class="small muted">Nothing marked Ready that is not sent yet.</div>';
+      if (ok.length) h += '<button type="button" class="btn primary" id="cusSend"' + (ticked.length ? '' : ' disabled') + '>' + (ticked.length ? 'Send ' + ticked.length + ' order' + (ticked.length > 1 ? 's' : '') + ' to production and print ' + nets + ' label' + (nets > 1 ? 's' : '') : 'Tick the orders to send') + '</button><div class="small muted">Labels print on the Small labels (50 × 25 mm). The sheet then says <b>Sent to production</b> in its App status column.</div>';
+      if (d.admin) h += '<details class="cus-cfg"><summary class="small">Order sheet (admin)</summary><div class="small muted">Paste the link of the order sheet and the names of its tabs. The sheet must be in the office Google account.</div>' +
+        '<label class="f wide">Link<input id="cusLink" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><label class="f wide">Tabs (one per line)<textarea id="cusTabs" rows="2">' + esc((d.tabs || []).join('\n')) + '</textarea></label>' +
+        '<button type="button" class="btn" id="cusCfgS">Save</button><div class="small" id="cusCfgM"></div></details>';
+    } else if (!cusView.busy) h += '<div class="small muted">Tap <b>Check the order sheet</b>.</div>';
+    box.innerHTML = h;
+    box.querySelectorAll('[data-cus-tick]').forEach(function (b) { b.onchange = function () { if (b.checked) cusView.tick[b.dataset.cusTick] = 1; else delete cusView.tick[b.dataset.cusTick]; cusPaint(); }; });
+    var all = document.getElementById('cusAll'); if (all) all.onchange = function () { (d.orders || []).forEach(function (o) { if (o.problems.length) return; if (all.checked) cusView.tick[cusPickKey(o)] = 1; else delete cusView.tick[cusPickKey(o)]; }); cusPaint(); };
+    var send = document.getElementById('cusSend'); if (send) send.onclick = cusSend;
+    var cs = document.getElementById('cusCfgS'); if (cs) cs.onclick = function () {
+      var m = document.getElementById('cusCfgM'); m.textContent = 'Checking the sheet…';
+      sheetCall({ action: 'cusconfig', link: document.getElementById('cusLink').value.trim(), tabs: document.getElementById('cusTabs').value.split(/\n+/) }).then(function (r) { m.textContent = r.ok ? 'Saved. Reading it now…' : (r.error || 'Not saved.'); if (r.ok) cusLoad(); }).catch(function () { m.textContent = 'No internet.'; });
+    };
+  }
+  function cusSend() {
+    var d = cusView.data; if (!d || cusView.busy) return;
+    var pick = (d.orders || []).filter(function (o) { return !o.problems.length && cusView.tick[cusPickKey(o)]; }).map(function (o) { return { tab: o.tab, row: o.row, id: o.id }; });
+    if (!pick.length) return;
+    var key = JSON.stringify(pick); if (!S.cusReq || S.cusReq.key !== key) S.cusReq = { key: key, req: 'CQ-' + newId() }; // sent twice (answer lost): made once
+    cusView.busy = true; cusView.msg = 'Sending ' + pick.length + ' order' + (pick.length > 1 ? 's' : '') + ' to production…'; cusPaint();
+    sheetCall({ action: 'cussend', req: S.cusReq.req, station: S.settings.station || '', pick: pick }).then(function (r) {
+      cusView.busy = false;
+      if (!r.ok) { cusView.msg = r.auth ? 'Please sign in again.' : (r.error || 'Not sent.'); cusPaint(); return; }
+      S.cusReq = null;
+      var made = (r.orders || []).map(function (o) { return cusTake(o); }); save();
+      cusView.tick = {};
+      cusView.msg = (made.length ? 'Sent ' + made.map(function (o) { return o.ref; }).join(', ') + ': ' + made.reduce(function (a, o) { return a + o.qty; }, 0) + ' labels.' : '') + ((r.refused || []).length ? ' Not sent: ' + r.refused.map(function (x) { return x.id + ' (' + x.why + ')'; }).join('; ') : '');
+      if (made.length) woPrintMany(made);
+      cusLoad();
+    }).catch(function () { cusView.busy = false; cusView.msg = 'No internet: nothing was sent. Sending needs the internet; scanning nets works without it.'; cusPaint(); });
+  }
+  function cusTake(o) { // a custom order the sheet made: kept on this phone with its nets, like any work order
+    var lns = o.lines || [], x = { id: o.id, net: o.net, qty: o.qty, created: o.created, by: o.by, due: o.due || '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: o.note || '', purpose: 'Custom', ref: o.ref || '', lines: lns, nets: {}, custom: o.custom || null, wait: false, owed: 0 };
+    var k = 0; lns.forEach(function (l) { for (var c = 0; c < l.qty; c++) { k++; x.nets[k] = { no: k, step: 0, st: 'wait', by: '', at: '', box: '', label: 1, rw: 0, db: ['', '', '', '', ''], note: '', net: l.net, dest: '', ref: '' }; } });
+    woState().orders[o.id] = x; return x;
+  }
   var woView = { filter: 'open', open: null, all: false, tick: {}, lines: [] };
   function woProgress(o) { // where the nets are: "12 at Stitch base · 8 on the rack · 4 ready for FBA"
     if (!o.nets) return o.racked + ' on the rack' + (o.ready ? ' · ' + o.ready + ' ready' : '') + (o.shipped ? ' · ' + o.shipped + ' shipped' : '') + (o.rejected ? ' · ' + o.rejected + ' rejected' : '');
-    var c = {}; woNetList(o).forEach(function (x) { var k = x.st === 'racked' ? 'on the rack' : x.st === 'rejected' ? 'rejected' : x.st === 'ready' ? 'ready (not in stock)' : x.st === 'shipped' ? 'shipped' : x.step === WO_RACK && x.st === 'wait' ? 'packed' : (x.st === 'recv' ? 'at ' : 'waiting for ') + WO_STEPS[x.step]; c[k] = (c[k] || 0) + 1; });
+    var c = {}; woNetList(o).forEach(function (x) { var k = x.st === 'racked' ? 'on the rack' : x.st === 'rejected' ? 'rejected' : x.st === 'ready' ? 'ready (not in stock)' : x.st === 'shipped' ? 'shipped' : x.step === WO_RACK && x.st === 'wait' ? 'packed' : (x.st === 'recv' ? 'at ' : 'waiting for ') + woStepName(x.net, x.step); c[k] = (c[k] || 0) + 1; });
     return Object.keys(c).map(function (k) { return c[k] + ' ' + k; }).join(' · ');
   }
   function woReadyOf(o) { // nets ready to go (packed and past it, not rejected) out of the nets still counted
@@ -2466,7 +2576,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var people = S.workers.filter(function (w) { return w.active !== false; }), rights = (S.wo.rights && S.wo.rights.ids) || [], delOk = woDelOn(), mix = woMixOn();
     h('<h2>Work orders</h2>' + (sheetOn() && !woOn() ? '<div class="note">' + esc(OLD_SHEET) + 'work orders cannot be made yet.</div>' : '') +
       (sheetOn() && woOn() && !mix ? '<div class="note">' + esc(OLD_SHEET) + 'each size becomes its own order and the nets go to the rack.</div>' : '') +
-      woLabelsCard() + '<div class="card"><h3>New work order</h3><form id="woNew" class="wo-form">' +
+      woLabelsCard() + cusCardHtml() + '<div class="card"><h3>New work order</h3><form id="woNew" class="wo-form">' +
       '<div class="small muted">One order can hold many sizes and colours, for example all the nets for one FBA shipment. Add each size, or paste a list.</div>' +
       '<div class="row wo-addrow" style="align-items:flex-end"><label class="f">Size<input id="woSize" list="woSizes" placeholder="e.g. 210x150" autocomplete="off"></label><datalist id="woSizes">' + sizes.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
       '<label class="f">Colour<select id="woCol">' + COLORS.map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
@@ -2493,6 +2603,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         '<tr><td colspan="' + (delOk ? 9 : 8) + '" class="muted">No ' + (woView.filter === 'open' ? 'open ' : woView.filter === 'done' ? 'finished ' : '') + 'work orders.</td></tr>') + '</tbody></table></div></div>' +
       (Object.keys(S.batches || {}).length ? '<div class="small muted">Older batch labels (WO-0001 ...) are on the <a href="#batches">old batches page</a>.</div>' : ''));
     var msg = document.getElementById('woMsg');
+    cusPaint(); var cl = document.getElementById('cusLoad'); if (cl) cl.onclick = cusLoad;
     function printed(os) { os.forEach(function (o) { woView.open = o.id; }); woView.lines = []; viewOrders(); var m = document.getElementById('woMsg'); if (m) m.innerHTML = 'Made <b>' + os.map(function (o) { return esc(o.id); }).join(', ') + '</b>: ' + os.reduce(function (a, o) { return a + o.qty; }, 0) + ' labels.'; woPrintMany(os); }
     function addLine(net, q) { var hit = woView.lines.filter(function (l) { return l.net.id === net.id; })[0]; if (hit) hit.qty += q; else woView.lines.push({ net: net, qty: q }); }
     function total() { return woView.lines.reduce(function (a, l) { return a + l.qty; }, 0); }
@@ -2600,7 +2711,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     toast(ids.length + ' work order' + (ids.length > 1 ? 's' : '') + ' deleted.');
     viewOrders();
   }
-  function woPrintMany(os) { var nodes = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { nodes.push(woLabel(o, x)); }); }); if (nodes.length) printLabels(nodes, '50x25'); }
+  function woPrintMany(os) { var nodes = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { nodes.push(woLabel(o, x)); }); }); if (!nodes.length) return; if (os.every(function (o) { return o.purpose === 'Custom'; })) cusPrint(nodes); else printLabels(nodes, '50x25'); }
   function woRight(id, on) {
     var r = woState().rights; r.ids = (r.ids || []).filter(function (x) { return x !== id; }); if (on) r.ids.push(id);
     addLog({ type: 'WORIGHT', who: sess.emp, badge: id, on: on, note: (on ? 'Label printing today given to ' : 'Label printing today taken from ') + wname(id) }); save();
@@ -2617,7 +2728,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var per = {}; ls.forEach(function (l) { per[l.net] = { q: 0, work: 0, packed: 0, ready: 0, rack: 0, ship: 0, rej: 0 }; });
     list.forEach(function (x) { var p = per[woNetId(o, x)] = per[woNetId(o, x)] || { q: 0, work: 0, packed: 0, ready: 0, rack: 0, ship: 0, rej: 0 }; p.q++;
       if (x.st === 'rejected') p.rej++; else if (x.st === 'ready') p.ready++; else if (x.st === 'racked') p.rack++; else if (x.st === 'shipped') p.ship++; else if (x.step === WO_RACK) p.packed++; else p.work++; });
-    var lastName = apart ? 'Ready for ' + woGoes(o.purpose, '') : 'Rack-in';
+    var lastName = o.purpose === 'Custom' ? 'Ready to ship' : apart ? 'Ready for ' + woGoes(o.purpose, '') : 'Rack-in', winOnly = list.length > 0 && list.every(function (x) { return cusWin(x.net); });
     el.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center"><h3>' + esc(o.id) + ' · ' + esc(woWhat(o)) + ' · ' + o.qty + ' nets</h3><div class="row"><button class="btn' + (o.wait ? ' primary' : '') + '" id="woPrAll">' + (o.wait ? 'Print ' + o.qty + ' labels' : 'Print all labels') + '</button>' + (woDelOn() ? '<button class="btn" id="woDel1">Delete order</button>' : '') + '<button class="btn" id="woClose">Close</button></div></div>' +
       '<div class="small">Goes to <b>' + esc(woGoes(o.purpose || 'Rack', o.ref)) + '</b>' + (apart ? ' (not in stock)' : '') + (o.note ? ' · ' + esc(o.note) : '') + (woOwedLeft(o) ? ' · <b>' + woOwedLeft(o) + ' owed, ship first</b>' : '') + '</div>' +
       (o.wait ? '<div class="small"><span class="pill p-warn">Labels not printed</span> More nets of this size sent from a pick list join this order until its labels are printed.</div>' : '') +
@@ -2625,22 +2736,24 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       (o.nets ? '<div class="wo-ready"><b>' + rd.go + ' of ' + rd.of + ' nets ready</b>' + (rd.of && rd.go === rd.of ? ' <span class="pill p-ok">All ready</span>' : '') + '</div>' +
         '<div class="tablewrap"><table class="wo-per"><thead><tr><th>Net</th><th>Nets</th><th>In work</th><th>Packed</th><th>' + (apart ? 'Ready' : 'On the rack') + '</th>' + (apart ? '<th>On the rack</th>' : '') + '<th>Shipped</th><th>Rejected</th></tr></thead><tbody>' +
         Object.keys(per).map(function (id) { var p = per[id], n = BY_ID[id], ok = p.q - p.rej > 0 && p.ready + p.rack + p.ship === p.q - p.rej;
-          return '<tr><td>' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(id)) + (ok ? ' <span class="pill p-ok">ready</span>' : '') + '</td><td>' + p.q + '</td><td>' + (p.work || '') + '</td><td>' + (p.packed || '') + '</td><td>' + ((apart ? p.ready : p.rack) || '') + '</td>' + (apart ? '<td>' + (p.rack || '') + '</td>' : '') + '<td>' + (p.ship || '') + '</td><td>' + (p.rej || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+          return '<tr><td>' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woNetText(id))) + (ok ? ' <span class="pill p-ok">ready</span>' : '') + '</td><td>' + p.q + '</td><td>' + (p.work || '') + '</td><td>' + (p.packed || '') + '</td><td>' + ((apart ? p.ready : p.rack) || '') + '</td>' + (apart ? '<td>' + (p.rack || '') + '</td>' : '') + '<td>' + (p.ship || '') + '</td><td>' + (p.rej || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
       (mgr ? '<div class="row" style="align-items:flex-end"><label class="f">Due<input id="woDueE" type="datetime-local" value="' + woLocalInput(o.due) + '"></label><button class="btn" id="woDueS" type="button">Save due time</button>' +
-        (woMixOn() ? '<button class="btn" id="woDestB" type="button">Change where it goes</button>' : '') + '</div><div id="woDestF"></div>' : '') +
+        (woMixOn() && o.purpose !== 'Custom' ? '<button class="btn" id="woDestB" type="button">Change where it goes</button>' : '') + '</div><div id="woDestF"></div>' : '') +
       (o.nets ? '<div class="tablewrap"><table class="wo-steps"><thead><tr><th>Step</th><th>Waiting</th><th>Received</th><th>Passed</th>' + (mgr ? '<th>Whole order at once</th>' : '') + '</tr></thead><tbody>' +
         WO_STEPS.map(function (s, k) {
+          if (winOnly && (k === 2 || k === 3)) return ''; // custom windows: Cutting, Stitching, Packing
+          if (winOnly && k === 1) s = 'Stitching';
           var b = mgr && k < WO_RACK ? (wait[k] ? '<button type="button" class="btn" data-wo-bulk="RECV" data-k="' + k + '">All ' + wait[k] + ' received</button> ' : '') + (recv[k] ? '<button type="button" class="btn" data-wo-bulk="DONE" data-k="' + k + '">All ' + recv[k] + ' done</button>' : '') :
             k === WO_RACK && mgr ? (apart && wait[k] ? '<button type="button" class="btn" data-wo-bulk="READY" data-k="' + k + '">All ' + wait[k] + ' ready for ' + esc(woGoes(o.purpose, o.ref)) + '</button>' : '<span class="small muted">each net with its box</span>') : '';
           return '<tr><td>' + esc(k === WO_RACK ? lastName : s) + '</td><td>' + (wait[k] || '') + '</td><td>' + (k < WO_RACK ? recv[k] || '' : '') + '</td><td>' + (passed[k] || '') + '</td>' + (mgr ? '<td>' + b + '</td>' : '') + '</tr>';
         }).join('') +
-        (ready.length ? '<tr><td>Ready (not in stock)</td><td>' + ready.length + '</td><td></td><td></td>' + (mgr ? '<td><button type="button" class="btn" data-wo-bulk="SHIP" data-k="6">All ' + ready.length + ' shipped</button> <button type="button" class="btn" id="woMoveTop" data-n="' + ready.length + '">Move all ' + ready.length + ' to the top of the racks</button></td>' : '') + '</tr>' : '') +
+        (ready.length ? '<tr><td>Ready (not in stock)</td><td>' + ready.length + '</td><td></td><td></td>' + (mgr ? '<td><button type="button" class="btn" data-wo-bulk="SHIP" data-k="6">All ' + ready.length + ' shipped</button> ' + (o.purpose === 'Custom' ? '' : '<button type="button" class="btn" id="woMoveTop" data-n="' + ready.length + '">Move all ' + ready.length + ' to the top of the racks</button>') + '</td>' : '') + '</tr>' : '') +
         '</tbody></table></div>' +
         (mgr ? '<div class="row" style="align-items:flex-end"><label class="f">Whole order done by<select id="woFor"><option value="">me (' + esc(wname(sess.emp)) + ')</option>' + people.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>'; }).join('') + '</select></label><span class="small muted">The nets count for this person.</span></div>' : '') +
         '<div class="tablewrap"><table class="wo-nets"><thead><tr><th>Net</th>' + (multi ? '<th>Size</th>' : '') + '<th>Where it is now</th><th>Cut</th><th>Base</th><th>Sides</th><th>Finish</th><th>Pack</th><th></th></tr></thead><tbody>' +
         shown.map(function (x) {
           var stuck = (x.st === 'wait' || x.st === 'recv') && x.at && new Date(x.at).getTime() < old, n = BY_ID[woNetId(o, x)], fin = x.st === 'racked' || x.st === 'shipped';
-          return '<tr' + (x.st === 'rejected' ? ' class="bad-row"' : '') + '><td><code>' + esc(woCode(o, x)) + '</code>' + (x.rw ? ' <span class="pill p-warn">rework ' + x.rw + '</span>' : '') + '</td>' + (multi ? '<td class="small">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : '') + '</td>' : '') + '<td class="small">' + esc(woWhere(x, o)) + (stuck ? ' <span class="pill p-warn">over a day</span>' : '') + '</td>' +
+          return '<tr' + (x.st === 'rejected' ? ' class="bad-row"' : '') + '><td><code>' + esc(o.purpose === 'Custom' ? x.no + '/' + o.qty : woCode(o, x)) + '</code>' + (x.rw ? ' <span class="pill p-warn">rework ' + x.rw + '</span>' : '') + '</td>' + (multi ? '<td class="small">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woNetText(woNetId(o, x)))) + '</td>' : '') + '<td class="small">' + esc(woWhere(x, o)) + (stuck ? ' <span class="pill p-warn">over a day</span>' : '') + '</td>' +
             [0, 1, 2, 3, 4].map(function (k) { return '<td class="small">' + esc(x.db[k] ? wname(x.db[k]) : '') + '</td>'; }).join('') +
             '<td class="wo-act">' + (!fin && !o.wait ? '<button type="button" class="linkbtn" data-wo-rp="' + x.no + '">Reprint</button>' : '') + (mgr && x.st !== 'racked' ? ' <button type="button" class="linkbtn" data-wo-fix="' + x.no + '">Change</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (list.length > shown.length ? '<button class="btn" id="woAll" type="button">Show all ' + list.length + ' nets</button>' : '') +
@@ -3255,7 +3368,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '16.1', newV = null, lastTouch = Date.now();
+  var APP_V = '17.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');

@@ -50,7 +50,13 @@
 //   to stock and their boxes; picked nets stay off). A manager undoes any scan from the Scan log (UNDO, refused if already undone).
 //   IN from the top of the racks into a rack box moves nets (MOVE: box up, top down, stock total unchanged).
 //   A manager removes waiting box recounts before Apply (COUNTDROP).
-var VERSION = 16;
+// Version 17 (2 Dec 2026): custom size orders (pilot). The app reads the order sheet the team keeps (Website and Amazon tabs, read
+//   only, never names, phones or addresses). Rows marked Ready in the Production column are checked (unit, colour, door or window,
+//   a door higher than wide, quantities) and a manager, or someone with label printing today, sends them to production: one work order
+//   per customer order (C + order number, purpose Custom), one Small label per net. Doors go through the 5 door steps, windows through
+//   Cutting, Stitching, Packing. After Packing a custom net is "Ready to ship" (never stock), then Shipped. The app writes where the
+//   order is into an "App status" column at the end of the order sheet. Work orders get a "Custom" column.
+var VERSION = 17;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -74,7 +80,7 @@ var TABS = {
   'In boxes': ['Box', 'Net ID', 'Net', 'Qty', 'Updated', 'By', 'Event ID', 'Part boxes'],
   'Pick lists': ['List', 'Net ID', 'Net', 'Qty', 'Picked', 'Created', 'By', 'State', 'Updated', 'No', 'Stock', 'Note', 'Done by', 'Done at', 'From'],
   Snapshots: ['Snapshot', 'Time', 'By', 'Tab', 'Row'],
-  'Work orders': ['Order', 'Net ID', 'Net', 'Qty', 'Created', 'By', 'Due', 'State', 'Finished', 'Racked', 'Rejected', 'Note', 'Request', 'Purpose', 'Ref', 'Lines', 'Ready', 'Shipped', 'Labels', 'Owed'],
+  'Work orders': ['Order', 'Net ID', 'Net', 'Qty', 'Created', 'By', 'Due', 'State', 'Finished', 'Racked', 'Rejected', 'Note', 'Request', 'Purpose', 'Ref', 'Lines', 'Ready', 'Shipped', 'Labels', 'Owed', 'Custom'],
   'WO nets': ['Code', 'Order', 'No', 'Net ID', 'Step', 'Status', 'Last by', 'Last at', 'Box', 'Label', 'Received at', 'Reworks', 'Cut by', 'Base by', 'Sides by', 'Finish by', 'Pack by', 'Note', 'Dest', 'Ref'],
   'WO nets done': ['Code', 'Order', 'No', 'Net ID', 'Step', 'Status', 'Last by', 'Last at', 'Box', 'Label', 'Received at', 'Reworks', 'Cut by', 'Base by', 'Sides by', 'Finish by', 'Pack by', 'Note', 'Dest', 'Ref'],
   Production: ['Event ID', 'Time', 'Worker ID', 'Worker', 'Order', 'Net code', 'Net', 'Step', 'Action', 'Minutes', 'Box', 'Reason', 'Caused by', 'Entered by', 'Station', 'Before', 'After', 'Undone'],
@@ -264,6 +270,7 @@ function doGet(e) {
     sr['In boxes'].forEach(function (r) { ib.push({ box: String(r[0]), net: String(r[1]), qty: Number(r[3]) || 0 }); });
     return json_({ ok: true, v: VERSION, snap: String(p.snap), stock: st, shelf: ib, boxes: sr.Boxes.length, counts: sr.Counts.length });
   }
+  if (p.custom) return json_(cusList_(me)); // custom size orders in the order sheet (version 17)
   if (p.prod) { // one month of production per person, per step, per day (managers): the monthly download
     if (!mgr) return json_({ ok: false, error: 'Only a manager can download production numbers.' });
     return json_({ ok: true, v: VERSION, month: String(p.prod), daily: prodDaily_(function (d) { return d.indexOf(String(p.prod)) === 0; }) });
@@ -326,6 +333,8 @@ function doPost(e) {
     if (body.action === 'admin') return json_(admin_(me, body));
     WO_ = null;
     if (body.action === 'wocreate') { var cr = woCreate_(me, body); woFlush_(); return json_(cr); }
+    if (body.action === 'cussend') { var cs = cusSend_(me, body); woFlush_(); return json_(cs); }
+    if (body.action === 'cusconfig') return json_(cusConfig_(me, body));
     var scans = rows_('Scans'), seen = {}, mine = {};
     scans.slice(-2000).forEach(function (r) { seen[r[0]] = true; });
     woSeen_(seen, mine); // work order scans live in the Production tab
@@ -754,7 +763,7 @@ var WO_STEPS = ['Cutting', 'Stitch base', 'Stitch sides', 'Final finishing', 'Pa
 var WO_RACK = 5;          // step number of Rack-in; a racked net has step 6
 var WO_MAX = 1000;        // nets in one order
 var WO_PURPOSE = ['Rack', 'Top', 'FBA', 'Bulk', 'Hold']; // where the order's nets go after Packing. FBA, Bulk, Hold: never in stock
-var WO_APART = { FBA: 1, Bulk: 1, Hold: 1 };
+var WO_APART = { FBA: 1, Bulk: 1, Hold: 1, Custom: 1 }; // Custom: a customer's custom size order, ready to ship (version 17)
 var WO_KEEP_DAYS = 14;    // a finished order's net rows move to "WO nets done" after this many days (Production keeps everything)
 var WO_ = null;           // this request's copy of the work order tabs, written back once at the end (fast for 1000 nets)
 var WO_N = TABS['WO nets'].length, WO_O = TABS['Work orders'].length, WO_P = TABS.Production.length, WO_D = TABS['Production daily'].length;
@@ -763,6 +772,7 @@ function pad_(n, w) { var s = String(n); while (s.length < w) s = '0' + s; retur
 function woCode_(no) { return 'WOMQD' + pad_(no, 3); }
 function woNetCode_(order, k, qty) { return order + '-' + pad_(k, Math.max(2, String(qty).length)) + '/' + qty; }
 function woParse_(code) { // "WOMQD045-07/20-R2" -> { base: "WOMQD045-07/20", order: "WOMQD045", label: 2 }
+  if (/^\d{6,}$/.test(String(code || '').trim())) return cusParse_(String(code).trim()); // a custom net: order number + net number (version 17)
   var m = /^(WOMQD\d{3,})-(\d+)\/(\d+)(?:-R(\d+))?$/.exec(String(code || '').trim().toUpperCase());
   return m ? { base: m[1] + '-' + m[2] + '/' + m[3], order: m[1], label: m[4] ? Number(m[4]) : 1 } : null;
 }
@@ -797,6 +807,7 @@ function woFlush_() {
   if (W.undone.length) { var ur = P.getLastRow(); W.undone.forEach(function (u) { if (u.row <= ur) P.getRange(u.row, WO_P).setValue(u.t); }); }
   if (W.prod.length) { var last = P.getLastRow(); ensureRows_(P, last + 1 + W.prod.length); P.getRange(last + 1, 1, W.prod.length, WO_P).setValues(W.prod); }
   WO_ = null;
+  if (W.cus && W.cus.length) cusWrite_(W.cus);
 }
 function woSeen_(seen, mine) { // ids of the last work order scans (an event saved twice is applied once), and who entered them
   var P = sheet_('Production'), n = P.getLastRow(); if (n < 2) return;
@@ -823,8 +834,8 @@ function woSay_(r) { // where the net is, in plain words
   if (st === 'recv') return 'already received at ' + WO_STEPS[s] + (who ? ' by ' + who : '');
   return 'waiting for ' + (s === WO_RACK ? 'Rack-in' : WO_STEPS[s]) + (who && s ? ' (last step by ' + who + ')' : '');
 }
-function woDestWord_(d, ref) { d = String(d || ''); ref = String(ref || ''); return (d === 'FBA' ? 'FBA' : d === 'Bulk' ? 'bulk buyer' : d === 'Hold' ? 'hold' : d === 'Top' ? 'top of the racks' : 'the rack') + (ref ? ' ' + ref : ''); }
-function woPurpose_(o) { var p = String(o[13] || ''); return WO_PURPOSE.indexOf(p) >= 0 ? p : 'Rack'; } // old orders: the rack
+function woDestWord_(d, ref) { d = String(d || ''); ref = String(ref || ''); return (d === 'Custom' ? 'shipping, order' : d === 'FBA' ? 'FBA' : d === 'Bulk' ? 'bulk buyer' : d === 'Hold' ? 'hold' : d === 'Top' ? 'top of the racks' : 'the rack') + (ref ? ' ' + ref : ''); }
+function woPurpose_(o) { var p = String(o[13] || ''); return p === 'Custom' || WO_PURPOSE.indexOf(p) >= 0 ? p : 'Rack'; } // old orders: the rack
 function prodRow_(ev, t, who, r, step, action, extra) {
   var x = extra || {};
   return [x.id || ev.id, t, who, workerName_(who), r[1], r[0], r[3], step == null ? '' : (WO_STEPS[step] || 'On rack'), action, x.min == null ? '' : x.min, x.box || '', ev.reason || '',
@@ -862,6 +873,7 @@ function woOrderCount_(order, t) { // racked / rejected / ready / shipped counts
   o[9] = racked; o[10] = rej; o[16] = ready; o[17] = ship;
   if (done && o[7] !== 'done') { o[7] = 'done'; o[8] = t; } else if (!done && o[7] === 'done') { o[7] = 'open'; o[8] = ''; }
   W.odirty[oi] = 1;
+  cusTrack_(o, all, ready, ship, rej, t);
 }
 // one step for one net. Returns null when saved, otherwise why not.
 function woOne_(ev, t, i, who, act, extra) {
@@ -873,9 +885,10 @@ function woOne_(ev, t, i, who, act, extra) {
     if (st !== 'recv' || s >= WO_RACK) return r[0] + ' is ' + woSay_(r) + '.';
     if (r[10]) min = Math.round((t.getTime() - new Date(r[10]).getTime()) / 6000) / 10;
     if (min != null && (min < 0 || min > 24 * 60)) min = null; // a time over a day is not a working time: not counted in the average
-    r[12 + s] = who; r[4] = s + 1; r[5] = 'wait'; r[10] = ''; action = 'Done';
+    r[12 + s] = who; r[4] = cusNext_(r[3], s); r[5] = 'wait'; r[10] = ''; action = 'Done';
   } else if (act === 'RACKIN') { // packed net into its box (or a ready net moved to the racks by a manager): stock goes up
     var moved = st === 'ready';
+    if (cusNet_(r[3])) return r[0] + ' is a custom size net for a customer: it never goes into stock.';
     if (moved && !x.mgr) return r[0] + ' is ' + woSay_(r) + '. Only a manager can move it to the racks.';
     if (!moved && (st !== 'wait' || s !== WO_RACK)) return r[0] + ' is ' + woSay_(r) + '.';
     box = String(ev.loc || '').toUpperCase(); if (box === '2F') box = 'TOP';
@@ -884,6 +897,7 @@ function woOne_(ev, t, i, who, act, extra) {
   } else if (act === 'READY') { // packed, kept apart for FBA, a bulk buyer or on hold: not stock
     var dst = String(ev.dest || ''), restage = st === 'ready';
     if (!WO_APART[dst]) return 'Pick where the net goes.';
+    if ((dst === 'Custom') !== !!cusNet_(r[3])) return cusNet_(r[3]) ? r[0] + ' is a custom size net: it is ready to ship to its customer only.' : 'Only custom size nets go to a customer order.';
     if (restage && !x.mgr) return r[0] + ' is ' + woSay_(r) + '.';
     if (!restage && (st !== 'wait' || s !== WO_RACK)) return r[0] + ' is ' + woSay_(r) + '.';
     var oo = W.o[W.oidx[r[1]]] || [];
@@ -899,6 +913,7 @@ function woOne_(ev, t, i, who, act, extra) {
   } else if (act === 'BACK') {
     var to = Math.round(Number(ev.to));
     if (st !== 'wait' && st !== 'recv') return r[0] + ' is ' + woSay_(r) + '.';
+    if (cusWin_(r[3]) && (to === 2 || to === 3)) return 'A window net has only Cutting, Stitching and Packing.';
     if (!(to >= 0 && to < s) || s > WO_RACK) return 'A net can only go back to an earlier step.';
     if (!ev.reason) return 'Say why the net goes back.';
     caused = String(r[12 + to] || ''); for (var k = to; k < 5; k++) r[12 + k] = '';
@@ -957,6 +972,7 @@ function woApply_(ev, me, station) {
   if (ev.type === 'WODEST') { // a manager changes where an order goes (purpose, FBA shipment ID or buyer, comment)
     var di = W.oidx[ev.order]; if (di == null) return 'Work order ' + ev.order + ' not found.';
     var pp = String(ev.purpose || ''); if (WO_PURPOSE.indexOf(pp) < 0) return 'Pick where the order goes.';
+    if (woPurpose_(W.o[di]) === 'Custom') return ev.order + ' is a custom order for a customer: it always goes to that customer.';
     var od = W.o[di], was = woPurpose_(od) + (od[14] ? ' ' + od[14] : '');
     od[13] = pp; od[14] = String(ev.ref || '').slice(0, 60); if (ev.comment != null) od[11] = String(ev.comment).slice(0, 200); W.odirty[di] = 1;
     var moved2 = 0;
@@ -975,6 +991,7 @@ function woApply_(ev, me, station) {
       var p = woParse_(code), j = p ? W.idx[p.base] : null; if (j == null) return;
       var r = W.r[j].slice(), before = r.slice(4);
       if (String(r[5]) === 'racked') return; // on the rack: that is stock now (undo the rack-in, or use OUT)
+      if (cusWin_(r[3]) && (to === 2 || to === 3)) return; // a custom window net has no Stitch sides or Final finishing
       if (sto !== 'rejected') { for (var k = to; k < 5; k++) r[12 + k] = ''; r[4] = to; }
       r[5] = sto; r[10] = sto === 'recv' ? t : ''; r[6] = me.id; r[7] = t; r[17] = sto === 'rejected' ? ev.reason : r[17];
       woSet_(j, r);
@@ -1120,7 +1137,8 @@ function woDelete_(ev, me, t, station) {
   if (W.daily) writeRows_('Production daily', W.daily.rows, W.ddirty, WO_D);
   var keepN = W.r.filter(function (r) { if (!r[0]) return false; if (want[r[1]]) { save('WO nets', r); return false; } return true; });
   var keepD = done.filter(function (r) { if (!r[0]) return false; if (want[r[1]]) { save('WO nets done', r); return false; } return true; });
-  var keepO = W.o.filter(function (o) { if (!o[0]) return false; if (want[o[0]]) { save('Work orders', o); return false; } return true; });
+  var cusGone = [];
+  var keepO = W.o.filter(function (o) { if (!o[0]) return false; if (want[o[0]]) { save('Work orders', o); var cg = cusOf_(o); if (cg) cusGone.push({ c: cg, text: '' }); return false; } return true; });
   if (ev.stockOff) { // the rack-in lines of these orders leave the scan log too (their stock change was just taken back)
     var sc = sheet_('Scans'), sr = rows_('Scans');
     for (var i = sr.length - 1; i >= 0; i--) if ((sr[i][2] === 'WOIN' || sr[i][2] === 'WOUNDO') && want[String(sr[i][5])]) { save('Scans', sr[i]); sc.deleteRow(i + 2); }
@@ -1130,6 +1148,7 @@ function woDelete_(ev, me, t, station) {
   rewrite_('WO nets', keepN, WO_N); rewrite_('WO nets done', keepD, WO_N); rewrite_('Work orders', keepO, WO_O);
   if (!keepHist) rewrite_('Production', keepP, WO_P);
   var restarted = false;
+  if (cusGone.length) cusWrite_(cusGone); // the order can be sent to production again from the order sheet
   if (ev.restart && !keepO.length) { PropertiesService.getScriptProperties().setProperty('WO_SEQ_MQD', '0'); restarted = true; }
   sheet_('Scans').appendRow([ev.id, t, 'WODEL', me.id, who, ids.length > 3 ? ids[0] + ' … ' + ids[ids.length - 1] : ids.join(', '), '', '', ids.length, '',
     '', 'Deleted ' + ids.length + ' work order(s), ' + nNets + ' nets' + (nRacked ? ', ' + nRacked + ' racked: ' + (ev.stockOff ? off + ' taken off stock' : 'stock kept') : '') + (keepHist ? ', step history kept' : '') + (restarted ? ', numbers start again at WOMQD001' : '') + ' · reason: ' + why, station, why]);
@@ -1181,9 +1200,9 @@ function woNextCode_() {
 // make one order: o = { lines: [{ net, qty, netName }], qty, purpose, ref, note, due }. x.wait: labels not printed yet (version 15),
 // x.owed: nets a pick list is short of. Returns the order row.
 function woNew_(o, t, me, req, x) {
-  var W = woLoad_(), q = o.qty, code = woNextCode_(), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
+  var W = woLoad_(), q = o.qty, code = x.code || woNextCode_(), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
   var row = [code, one ? o.lines[0].net : 'MIX', one ? o.lines[0].netName : o.lines.length + ' sizes', q, t, workerName_(me.id), due && !isNaN(due.getTime()) ? due : '', 'open', '', 0, 0, o.note, req,
-    o.purpose, o.ref, o.lines.map(function (l) { return l.net + ':' + l.qty; }).join(','), 0, 0, x.wait ? 'wait' : '', x.owed || 0];
+    o.purpose, o.ref, o.lines.map(function (l) { return l.net + ':' + l.qty; }).join(','), 0, 0, x.wait ? 'wait' : '', x.owed || 0, x.custom ? JSON.stringify(x.custom) : ''];
   W.oidx[code] = W.o.length; W.odirty[W.o.length] = 1; W.o.push(row);
   W.byOrder[code] = [];
   var k = 0;
@@ -1217,7 +1236,7 @@ function woLines_(o) { // [{ net, qty }] of an order: the Lines column, or the o
   return s.split(',').map(function (p) { var a = p.split(':'); return { net: a[0], qty: Number(a[1]) || 0 }; });
 }
 function woOrderOut_(o) { return { id: String(o[0]), net: String(o[1]), qty: Number(o[3]) || 0, created: iso_(o[4]), by: String(o[5] || ''), due: iso_(o[6]), state: String(o[7] || 'open'), finished: iso_(o[8]), racked: Number(o[9]) || 0, rejected: Number(o[10]) || 0, note: String(o[11] || ''),
-  purpose: woPurpose_(o), ref: String(o[14] || ''), lines: woLines_(o), ready: Number(o[16]) || 0, shipped: Number(o[17]) || 0, wait: String(o[18]) === 'wait', owed: Number(o[19]) || 0 }; }
+  purpose: woPurpose_(o), ref: String(o[14] || ''), lines: woLines_(o), ready: Number(o[16]) || 0, shipped: Number(o[17]) || 0, wait: String(o[18]) === 'wait', owed: Number(o[19]) || 0, custom: cusOf_(o) }; }
 // what the phones get: open orders with every net (where it is, who has it), and orders finished in the last 30 days.
 // Managers also get the last 35 days of production numbers. Workers never get the numbers per person.
 function woRead_(me) {
@@ -1249,4 +1268,192 @@ function woArchive_(t) {
   var sh = sheet_('WO nets'), n = sh.getLastRow();
   if (n > 1) sh.getRange(2, 1, n - 1, WO_N).clearContent();
   if (keep.length) sh.getRange(2, 1, keep.length, WO_N).setValues(keep);
+}
+
+// ---------- custom size orders (version 17, pilot) ----------
+// The team keeps customer orders in their own Google Sheet (one tab for website orders, one for Amazon). The app reads it, never
+// changes it except its own "App status" column at the end, and never copies a name, phone, email or address.
+// A custom net's Net ID: CU-<D door | W window>-<height>x<width>-<unit>-<colour>-<velcro roll size or 0>-<R royal | C classic>,
+// e.g. CU-W-116x112-CM-GREY-4690-C. Its barcode: the order number's digits + the net number in 3 digits (e.g. 6128002 = #6128, net 2).
+var CUS_MAX_ORDERS = 50;      // orders sent at once
+var CUS_WIN = ['BLACK', 'GREY', 'CREAM', 'WHITE'], CUS_DOOR = ['BLACK', 'BROWN', 'GREY'];
+function cusNet_(id) { var m = /^CU-([DW])-([\d.]+)x([\d.]+)-([A-Z]+)-([A-Z]+)-([\d.]+)-([RC])$/.exec(String(id || '')); return m ? { door: m[1] === 'D', h: m[2], w: m[3], unit: m[4], col: m[5], vel: m[6], royal: m[7] === 'R' } : null; }
+function cusWin_(id) { var c = cusNet_(id); return !!(c && !c.door); }
+function cusNext_(id, s) { return cusWin_(id) && s === 1 ? 4 : s + 1; } // a window net: Cutting, Stitching, then Packing
+function cusOf_(o) { if (String(o[13]) !== 'Custom' || !o[20]) return null; try { return JSON.parse(o[20]); } catch (e) { return null; } }
+// a scanned custom barcode -> the net: the last 3 digits are the net number over the customer order (a replacement order goes on counting)
+function cusParse_(code) {
+  var W = woLoad_(), key = code.slice(0, -3), g = Number(code.slice(-3)), hit = null;
+  W.o.forEach(function (o) { var c = cusOf_(o); if (c && c.key === key && g > (c.off || 0) && g <= (c.off || 0) + (Number(o[3]) || 0)) hit = o; });
+  if (!hit) return null;
+  var no = g - (cusOf_(hit).off || 0);
+  return { base: woNetCode_(String(hit[0]), no, Number(hit[3]) || 0), order: String(hit[0]), label: 1e6 }; // a label printed again has the same barcode
+}
+function cusCfg_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('CUS_SHEET') || '{}'); } catch (e) { return {}; } }
+function cusConfig_(me, body) { // Admin: which sheet and which tabs hold the custom orders
+  if (!atLeast_(me.level, 'Admin')) return { ok: false, error: 'Only an admin can set the order sheet.' };
+  var m = /\/d\/([\w-]{20,})/.exec(String(body.link || '')) || /^([\w-]{20,})$/.exec(String(body.link || '').trim());
+  if (!m) return { ok: false, error: 'Paste the link of the order sheet.' };
+  var tabs = (body.tabs || []).map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 4);
+  if (!tabs.length) return { ok: false, error: 'Type the tab names (Website and Amazon).' };
+  var ss; try { ss = SpreadsheetApp.openById(m[1]); } catch (e) { return { ok: false, error: 'The app cannot open that sheet. It must be in the office Google account (the same one as the inventory sheet).' }; }
+  var miss = tabs.filter(function (n) { return !ss.getSheetByName(n); });
+  if (miss.length) return { ok: false, error: 'No tab called ' + miss.join(', ') + ' in that sheet. Check the spelling.' };
+  PropertiesService.getScriptProperties().setProperty('CUS_SHEET', JSON.stringify({ id: m[1], tabs: tabs }));
+  return { ok: true, v: VERSION, tabs: tabs };
+}
+function cusNorm_(h) { return String(h || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function cusCols_(hdr) { // find the columns by their titles, so moved or added columns do not matter
+  var H = hdr.map(cusNorm_), f = function (t) { for (var i = 0; i < H.length; i++) if (t(H[i])) return i; return -1; };
+  var c = { id: f(function (x) { return x === 'order id'; }), ship: f(function (x) { return x.indexOf('shipment date') >= 0; }), status: f(function (x) { return x === 'order status'; }),
+    type: f(function (x) { return x.indexOf('product type') >= 0; }), prod: f(function (x) { return x.indexOf('production') >= 0; }), h: f(function (x) { return x.indexOf('height') >= 0; }),
+    unit: f(function (x) { return x.indexOf('unit of measure') >= 0; }), col: f(function (x) { return x === 'color' || x === 'colour'; }), uq: f(function (x) { return x === 'unit qty'; }),
+    tq: f(function (x) { return x === 'total qty'; }), vel: f(function (x) { return x.indexOf('velcro') >= 0; }), note: f(function (x) { return x.indexOf('seller note') >= 0; }), app: f(function (x) { return x === 'app status'; }) };
+  c.w = -1;
+  for (var i = 0; i < H.length; i++) if (i !== c.h && H[i].indexOf('width') >= 0 && H[i].indexOf('height') < 0) { c.w = i; break; }
+  if (c.w < 0 && c.h >= 0) c.w = c.h + 1; // "Custom Size Height Width" over two columns
+  return c;
+}
+function cusKey_(raw) { // the order number in the barcode: digits of an Amazon or website order; other ids get a number from the app
+  var s = String(raw || ''), a = /\d{3}-\d{7}-\d{7}/.exec(s), w = /#\s*(\d{3,8})\b/.exec(s);
+  if (a) return { key: a[0].replace(/-/g, ''), id: a[0] };
+  if (w) return { key: w[1], id: '#' + w[1] };
+  var line = s.split(/\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x && !/replac|missing/i.test(x); })[0] || s.trim();
+  if (/^\d{4,8}$/.test(line)) return { key: line, id: '#' + line };
+  return { key: '', id: line.replace(/^order id\s*-\s*/i, '').slice(0, 40) };
+}
+function cusShipT_(s) { // "Thu, 3 December, 2026" -> time, for sorting and the due time
+  var m = /(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})/.exec(String(s || '')), M = 'janfebmaraprmayjunjulaugsepoctnovdec';
+  if (!m) { var d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s || '')); return d ? new Date(Number(d[3]), Number(d[2]) - 1, Number(d[1]), 18).getTime() : 0; }
+  var mo = M.indexOf(m[2].toLowerCase()) / 3; return mo >= 0 ? new Date(Number(m[3]), mo, Number(m[1]), 18).getTime() : 0;
+}
+function cusNum_(v) { var s = String(v == null ? '' : v).replace(/,/g, '').trim(); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; }
+function cusNumText_(n) { return String(Math.round(n * 100) / 100); }
+// read the order sheet: every customer order marked Ready (not sent yet), with what is wrong in it. Nothing private leaves this function.
+function cusScan_() {
+  var cfg = cusCfg_(); if (!cfg.id) return { error: 'The order sheet is not set yet. An admin sets it on the Work orders page (Custom orders, Order sheet).', orders: [] };
+  var ss; try { ss = SpreadsheetApp.openById(cfg.id); } catch (e) { return { error: 'The app cannot open the order sheet.', orders: [] }; }
+  var W = woLoad_(), sent = {}; // order numbers already in the app: a second order for the same number must be a replacement
+  W.o.forEach(function (o) { var c = cusOf_(o); if (c) (sent[c.src + '|' + c.id] = sent[c.src + '|' + c.id] || []).push(String(o[0])); });
+  var out = [], tabErr = [], hold = 0, already = 0;
+  cfg.tabs.forEach(function (tab) {
+    var sh = ss.getSheetByName(tab); if (!sh) { tabErr.push('No tab called ' + tab + '.'); return; }
+    var n = sh.getLastRow(), wd = sh.getLastColumn(); if (n < 2) return;
+    var v = sh.getRange(1, 1, n, wd).getDisplayValues(), c = cusCols_(v[0]);
+    var need = [['id', 'Order ID'], ['h', 'Height'], ['unit', 'UNIT of Measure'], ['col', 'Color'], ['uq', 'Unit Qty'], ['prod', 'Production']].filter(function (k) { return c[k[0]] < 0; });
+    if (need.length) { tabErr.push(tab + ': no ' + need.map(function (k) { return k[1]; }).join(', ') + ' column.'); return; }
+    var cur = null, list = [], cell = function (r, k) { return c[k] >= 0 ? String(r[c[k]] == null ? '' : r[c[k]]).trim() : ''; };
+    for (var i = 1; i < n; i++) {
+      var r = v[i], id = cell(r, 'id'), hv = cell(r, 'h'), wv = cell(r, 'w');
+      if (id) { cur = { tab: tab, row: i + 1, raw: id, ship: cell(r, 'ship'), status: cell(r, 'status'), prod: cell(r, 'prod'), app: cell(r, 'app'), note: cell(r, 'note'), tq: cell(r, 'tq'), lines: [] }; list.push(cur); }
+      else if (!hv && !wv) { if (String(r[0] || '').trim()) cur = null; continue; } // a date line or an empty row ends the order above
+      if (cur && (hv || wv)) cur.lines.push({ row: i + 1, h: hv, w: wv, unit: cell(r, 'unit'), col: cell(r, 'col'), qty: cell(r, 'uq'), vel: cell(r, 'vel'), type: c.type >= 0 ? cell(r, 'type') : 'Window', prod: cell(r, 'prod'), app: cell(r, 'app') });
+    }
+    list.forEach(function (o) {
+      var marks = [o.prod].concat(o.lines.map(function (l) { return l.prod; })).map(function (x) { return x.toLowerCase(); });
+      if (o.app || o.lines.some(function (l) { return l.app; })) { if (marks.some(function (x) { return /ready|go/.test(x); })) already++; return; }
+      if (marks.some(function (x) { return /hold/.test(x); })) { hold++; return; }
+      if (!marks.some(function (x) { return /^(ready|go|yes)\b/.test(x); })) return;
+      out.push(cusCheck_(o, sent));
+    });
+  });
+  out.sort(function (a, b) { return (a.shipT || 9e15) - (b.shipT || 9e15) || (a.tab < b.tab ? -1 : 1) || a.row - b.row; });
+  return { orders: out, hold: hold, sent: already, tabErr: tabErr, tabs: cfg.tabs };
+}
+function cusCheck_(o, sent) { // what production needs from one order, and what is wrong in it (the order cannot be sent until it is fixed)
+  var k = cusKey_(o.raw), rep = /replac/i.test(o.raw + ' ' + o.note), bad = [], lines = [], total = 0;
+  if (/cancel/i.test(o.status)) bad.push('Order status says cancelled.');
+  if (!o.lines.length) bad.push('No size in this order.');
+  o.lines.forEach(function (l) {
+    var at = ' (row ' + l.row + ')', h = cusNum_(l.h), w = cusNum_(l.w), q = cusNum_(l.qty), u = l.unit.toUpperCase().replace(/[^A-Z]/g, '');
+    u = /^(IN|INCH|INCHES)$/.test(u) ? 'IN' : u === 'CM' ? 'CM' : u === 'MM' ? 'MM' : '';
+    var t = /door/i.test(l.type) ? 'D' : /window|exhaust/i.test(l.type) ? 'W' : !l.type && /^\d{17}$/.test(k.key) ? 'W' : ''; // Amazon orders are never doors
+    var raw = l.col.toUpperCase().replace(/\s+/g, ' ').trim(), royal = /ROYAL/.test(raw), col = raw.replace(/ROYAL|CLASSIC|PREMIUM/g, '').trim().replace('GRAY', 'GREY');
+    if (!t) bad.push('Product type is not Door or Window' + at + '.');
+    if (h == null || w == null || !h || !w) bad.push('Size is not a number: ' + (l.h || '?') + ' x ' + (l.w || '?') + at + '.');
+    if (!u) bad.push('Unit must be CM or IN, not "' + (l.unit || 'empty') + '"' + at + '.');
+    if (t && (t === 'D' ? CUS_DOOR : CUS_WIN).indexOf(col) < 0) bad.push((t === 'D' ? 'A door net is Black, Brown or Grey' : 'A window net is Black, Grey, Cream or White') + ', not "' + (l.col || 'empty') + '"' + at + '.');
+    if (t === 'D' && h != null && w != null && h <= w) bad.push('Door is wider than it is high: height ' + l.h + ', width ' + l.w + at + '. Height comes first, then width.');
+    if (!(q >= 1 && q === Math.round(q))) bad.push('Unit Qty must be a whole number' + at + '.');
+    var vel = cusNum_(l.vel); if (t === 'W' && !vel) bad.push('Velcro roll size missing' + at + '.');
+    if (t === 'D' && royal === false && /royal/i.test(o.note) && !/classic/i.test(o.note)) royal = true;
+    if (q >= 1) total += Math.round(q);
+    lines.push({ row: l.row, door: t === 'D', h: h == null ? l.h : cusNumText_(h), w: w == null ? l.w : cusNumText_(w), unit: u || l.unit, col: col || l.col, royal: t === 'D' && royal, qty: q >= 1 ? Math.round(q) : 0, vel: t === 'W' && vel ? cusNumText_(vel) : '' });
+  });
+  var tq = cusNum_(o.tq); if (o.tq && tq !== total) bad.push('Total Qty is ' + o.tq + ' but the sizes add up to ' + total + '.');
+  if (total > WO_MAX) bad.push('More than ' + WO_MAX + ' nets in one order.');
+  var before = sent[o.tab + '|' + k.id] || [];
+  if (before.length && !rep) bad.push('Already sent to production as ' + before.join(', ') + '. If this is a replacement, write Replacement in the Order ID or the seller note.');
+  return { tab: o.tab, row: o.row, id: k.id, key: k.key, rep: rep && before.length ? before.length : 0, ship: o.ship, shipT: cusShipT_(o.ship), lines: lines, total: total, problems: bad, rows: [o.row].concat(o.lines.map(function (l) { return l.row; })).filter(function (x, i, a) { return a.indexOf(x) === i; }) };
+}
+function cusList_(me) {
+  if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can see custom orders.' };
+  var x = cusScan_(); x.orders.forEach(function (o) { delete o.rows; });
+  return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin') };
+}
+function cusNetId_(l) { return 'CU-' + (l.door ? 'D' : 'W') + '-' + l.h + 'x' + l.w + '-' + l.unit + '-' + l.col + '-' + (l.vel || 0) + '-' + (l.royal ? 'R' : 'C'); }
+// send ticked orders to production: body.pick = [{ tab, row, id }]. Checked again here against the sheet as it is now.
+function cusSend_(me, body) {
+  if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can send orders to production.' };
+  var W = woLoad_(), req = String(body.req || ''), t = new Date(), out = [], refused = [];
+  if (req) { W.o.forEach(function (o) { if (String(o[12]) === req) out.push(woOrderOut_(o)); }); if (out.length) return { ok: true, v: VERSION, orders: out, refused: [], again: true }; }
+  var pick = (body.pick || []).slice(0, CUS_MAX_ORDERS); if (!pick.length) return { ok: false, error: 'Tick the orders to send.' };
+  var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
+  var seq = PropertiesService.getScriptProperties(), writes = [];
+  pick.forEach(function (p) {
+    var o = x.orders.filter(function (a) { return a.tab === p.tab && a.row === Number(p.row) && a.id === p.id; })[0];
+    if (!o) { refused.push({ id: p.id, why: 'Not Ready in the sheet any more, already sent, or the rows moved. Check the order sheet again.' }); return; }
+    if (o.problems.length) { refused.push({ id: o.id, why: o.problems[0] }); return; }
+    var key = o.key, prev = [];
+    if (!key) { var nx = (Number(seq.getProperty('CUS_SEQ')) || 0) + 1; seq.setProperty('CUS_SEQ', String(nx)); key = '0' + pad_(nx, 5); } // no order number in digits: the app gives one
+    W.o.forEach(function (a) { var c = cusOf_(a); if (c && c.key === key) prev.push(a); });
+    var off = prev.reduce(function (m, a) { var c = cusOf_(a); return Math.max(m, (c.off || 0) + (Number(a[3]) || 0)); }, 0);
+    var code = 'C' + key + (prev.length ? 'R' + prev.length : '');
+    while (W.oidx[code] != null) code += 'X';
+    var merged = {}, keys = [];
+    o.lines.forEach(function (l) { var id = cusNetId_(l); if (!merged[id]) { merged[id] = { net: id, qty: 0, netName: '' }; keys.push(id); } merged[id].qty += l.qty; });
+    var custom = { src: o.tab, id: o.id, key: key, off: off, rep: prev.length, ship: o.ship, rows: o.rows, st: '' };
+    var row = woNew_({ lines: keys.map(function (k) { return merged[k]; }), qty: o.total, purpose: 'Custom', ref: o.id, note: (prev.length ? 'Replacement R' + prev.length : ''), due: o.shipT ? new Date(o.shipT).toISOString() : '' },
+      t, me, req, { id: 'CU-', station: body.station || '', code: code, custom: custom });
+    custom.st = cusText_(row, Number(row[3]) || 0, 0, 0, 0, t); row[20] = JSON.stringify(custom);
+    writes.push({ c: custom, text: custom.st });
+    out.push(woOrderOut_(row));
+  });
+  if (writes.length) cusWrite_(writes);
+  return { ok: true, v: VERSION, orders: out, refused: refused };
+}
+function cusText_(o, all, ready, ship, rej, t) { // what the team reads in the App status column
+  var when = Utilities.formatDate(t, Session.getScriptTimeZone(), 'dd MMM HH:mm'), left = all - rej;
+  if (left > 0 && ship === left) return 'Shipped · ' + when + (rej ? ' · ' + rej + ' rejected' : '');
+  if (left > 0 && ready + ship === left && !rej) return 'Ready to ship · ' + when;
+  if (!ready && !ship && !rej) return 'Sent to production · ' + o[0] + ' · ' + all + ' label' + (all > 1 ? 's' : '') + ' · ' + when;
+  return 'In production · ' + (ready + ship) + ' of ' + all + ' ready' + (rej ? ' · ' + rej + ' rejected, make again' : '') + ' · ' + when;
+}
+function cusTrack_(o, all, ready, ship, rej, t) { // a custom order changed: write its new status into the order sheet (only when the words change)
+  var c = cusOf_(o); if (!c) return;
+  var txt = cusText_(o, all, ready, ship, rej, t), base = function (s) { return String(s || '').split(' · ').slice(0, 2).join(' · '); };
+  if (base(txt) === base(c.st)) return;
+  c.st = txt; o[20] = JSON.stringify(c);
+  (WO_.cus = WO_.cus || []).push({ c: c, text: txt });
+}
+// write the App status of orders into the order sheet. The rows are checked first: if someone added rows above, the order is found again
+// by its order ID. A problem here never stops a scan.
+function cusWrite_(list) {
+  try {
+    var cfg = cusCfg_(); if (!cfg.id) return;
+    var ss = SpreadsheetApp.openById(cfg.id), tabs = {};
+    list.forEach(function (u) {
+      var c = u.c, tab = tabs[c.src];
+      if (!tab) {
+        var sh = ss.getSheetByName(c.src); if (!sh) return;
+        var wd = sh.getLastColumn(), hdr = sh.getRange(1, 1, 1, wd).getDisplayValues()[0], cols = cusCols_(hdr);
+        if (cols.app < 0) { cols.app = wd; sh.getRange(1, wd + 1).setValue('App status'); }
+        var n = sh.getLastRow(), ids = n > 1 ? sh.getRange(1, cols.id + 1, n, 1).getDisplayValues().map(function (r) { return cusKey_(r[0]).id; }) : [];
+        tab = tabs[c.src] = { sh: sh, cols: cols, ids: ids };
+      }
+      var first = c.rows[0], shift = 0;
+      if (tab.ids[first - 1] !== c.id) { var at = tab.ids.indexOf(c.id); if (at < 0) return; shift = at + 1 - first; }
+      c.rows.forEach(function (r) { tab.sh.getRange(r + shift, tab.cols.app + 1).setValue(u.text); });
+    });
+  } catch (e) {}
 }

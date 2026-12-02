@@ -552,6 +552,22 @@ tr.odd td{background:var(--soft-warn)}
   #print-area.lbl-L .lbl-wo .wl-col{font-size:40pt}
   #print-area.lbl-L .lbl-wo .wl-code{font-size:22pt;gap:8mm}
 }
+/* custom size net label (v17): Small 50 x 25 mm only. Title + net number, order number, barcode, size + colour, ship date + velcro. Solid black. */
+.lbl-cus{width:50mm;height:25mm;padding:.6mm 1.2mm;gap:.25mm;justify-content:center;align-items:stretch;font-family:Calibri,Carlito,Arial,sans-serif;color:#000;line-height:1}
+.lbl-cus .cl-top{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:7.5pt;white-space:nowrap}
+.lbl-cus .cl-title{background:#000;color:#fff;padding:.2mm .8mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.lbl-cus .cl-no{font-size:8.5pt}
+.lbl-cus .cl-id{text-align:center;font-weight:700;font-size:9.5pt;white-space:nowrap}
+.lbl-cus .cl-size{text-align:center;font-weight:700;font-size:10pt;white-space:nowrap}
+.lbl-cus .cl-foot{display:flex;justify-content:space-between;font-weight:700;font-size:7pt;white-space:nowrap}
+@media print{#print-area .lbl-cus .cl-title{background:#000 !important;color:#fff !important}}
+/* custom size orders card */
+.cus-o{border-top:1px solid var(--line, #ddd);padding:8px 0}
+.cus-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cus-h input{width:20px;height:20px;flex:none}
+.cus-l{margin:4px 0 0 28px}
+.cus-p{margin:4px 0 0 28px;color:var(--bad)}
+.cus-cfg{margin-top:10px}
 /* delete work orders (v13) */
 .wo-delbar{align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
 .wo-delc{border:2px solid var(--bad)}

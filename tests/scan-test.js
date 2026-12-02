@@ -818,6 +818,51 @@ const STEPS = [
   expect('clear all: no work orders left', Object.keys(w8.wo.orders).length === 0 && w8.log.some((e) => e.type === 'WODELETE' && e.all === true && e.restart === true));
   expect('work orders page with delete fits the phone', (await p8.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   await p8.close();
+
+  // ---- custom size orders (owner 2 Dec 2026, v17): Small labels only, barcode = order number + net number, window steps ----
+  const p9 = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  p9.on('pageerror', (e) => errors.push(e.message));
+  await p9.route(/google|googleapis|gstatic/, (r) => r.abort());
+  const cn = (no, net) => ({ no, step: 0, st: 'wait', by: '', at: '', box: '', label: 1, rw: 0, db: ['', '', '', '', ''], note: '', net, dest: '', ref: '' });
+  const WIN = 'CU-W-116x112-CM-GREY-4690-C', DOOR = 'CU-D-197x100-CM-BROWN-0-R', AWIN = 'CU-W-44.5x31-IN-WHITE-3962-C';
+  const cs9 = JSON.parse(JSON.stringify(STATE)); cs9.stock = {}; cs9.shelf = {}; cs9.batches = {};
+  cs9.wo = { rights: { me: true, ids: [] }, daily: [], orders: {
+    C6128: { id: 'C6128', net: 'MIX', qty: 3, created: '2026-12-02T10:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '', purpose: 'Custom', ref: '#6128',
+      lines: [{ net: WIN, qty: 2 }, { net: DOOR, qty: 1 }], nets: { 1: cn(1, WIN), 2: cn(2, WIN), 3: cn(3, DOOR) }, custom: { src: 'Website Orders', id: '#6128', key: '6128', off: 0, rep: 0, ship: 'Thu, 3 December, 2026', rows: [421, 422, 423] } },
+    C40319704324673143: { id: 'C40319704324673143', net: AWIN, qty: 1, created: '2026-12-02T10:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '', purpose: 'Custom', ref: '403-1970432-4673143',
+      lines: [{ net: AWIN, qty: 1 }], nets: { 1: cn(1, AWIN) }, custom: { src: 'Amazon', id: '403-1970432-4673143', key: '40319704324673143', off: 0, rep: 0, ship: 'Thu, 3 December, 2026', rows: [2228] } } } };
+  await p9.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(cs9));
+  await p9.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await p9.waitForSelector('#woNew');
+  const S9 = () => p9.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+  expect('custom order in the list: customer order number and its sizes', /Custom #6128/.test(await p9.textContent('.wo-tbl')));
+  await p9.click('[data-wo-open="C6128"]'); await p9.click('#woPrAll');
+  expect('custom labels print straight on the Small roll (no Large)', !(await p9.$('#lblAsk')) && (await p9.getAttribute('#print-area', 'class')) === 'lbl-S');
+  const cl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => ({ t: e.textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path'), fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 })));
+  expect('3 custom labels: title, order number, net number, size with unit, colour, ship date, velcro for windows', cl9.length === 3 && /CUSTOM WINDOW NET/.test(cl9[0].t) && /#6128/.test(cl9[0].t) && /1\/3/.test(cl9[0].t) && /H 116 × W 112 CM · GREY/.test(cl9[0].t) && /Ship 3 Dec/.test(cl9[0].t) && /Velcro 4690/.test(cl9[0].t) && cl9.every((x) => x.bars));
+  expect('a Royal door label says ROYAL DOOR NET and has no velcro', /ROYAL DOOR NET/.test(cl9[2].t) && !/Velcro/.test(cl9[2].t));
+  expect('everything fits on the 50 x 25 mm label', cl9.every((x) => x.fits));
+  await p9.click('[data-wo-open="C40319704324673143"]'); await p9.click('#woPrAll');
+  const bw = await p9.$eval('#print-area .lbl-cus svg.bc', (e) => parseFloat(e.style.width) + 2 * parseFloat(e.style.paddingLeft));
+  expect('an Amazon order number fits as a barcode with its quiet zones, at full size (' + bw.toFixed(1) + ' mm)', bw <= 47 && (await p9.$eval('#print-area .lbl-cus', (e) => e.scrollWidth <= e.clientWidth + 1)));
+  await p9.evaluate(() => { location.hash = 'scan'; }); await p9.waitForSelector('#scanIn');
+  const scan9 = async (c) => { await p9.fill('#scanIn', c); await p9.press('#scanIn', 'Enter'); await p9.waitForTimeout(60); return p9.textContent('#fb'); };
+  const btn9 = async () => ((await p9.$('[data-wo]')) ? p9.textContent('[data-wo]') : '');
+  await scan9('6128001');
+  expect('scan a custom label: the net shows with its order number', /#6128 · net 1\/3/.test(await p9.textContent('.wo-code')) && (await btn9()) === 'Cutting: received');
+  await p9.click('[data-wo]'); await scan9('6128001'); await p9.click('[data-wo]'); await scan9('6128001');
+  expect('a window net: after Cutting comes Stitching', (await btn9()) === 'Stitching: received');
+  await p9.click('[data-wo]'); await scan9('6128001'); await p9.click('[data-wo]'); await scan9('6128001');
+  expect('after Stitching comes Packing (no Stitch sides or Final finishing)', (await btn9()) === 'Packing: received');
+  await p9.click('[data-wo]'); await scan9('6128001'); await p9.click('[data-wo]'); await scan9('6128001');
+  expect('packed: Ready to ship, and no other place to pick', /Ready for shipping/.test(await btn9()) && !(await p9.$('[data-wo-where]')));
+  await p9.click('[data-wo]');
+  let w9 = await S9();
+  expect('ready: kept for the customer, never in stock', w9.wo.orders.C6128.nets[1].st === 'ready' && w9.wo.orders.C6128.nets[1].dest === 'Custom' && !Object.keys(w9.stock).length && w9.log.some((e) => e.type === 'WOSTEP' && e.act === 'READY' && e.dest === 'Custom'));
+  await scan9('6128003'); await p9.click('[data-wo]'); await scan9('6128003'); await p9.click('[data-wo]'); await scan9('6128003');
+  expect('a door net goes through the door steps (Stitch base next)', (await btn9()) === 'Stitch base: received');
+  expect('an unknown custom number is not a net', /not a net on this phone/.test(await scan9('9999999001')));
+  expect('custom order pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  await p9.close();
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 
   await browser.close();
