@@ -20,6 +20,7 @@ function makeSheet(name) {
       nr = nr || 1; nc = nc || 1;
       const rng = {
         getValues: () => { const out = []; for (let i = 0; i < nr; i++) { const row = data[r - 1 + i] || []; const o = []; for (let j = 0; j < nc; j++) o.push(row[c - 1 + j] === undefined ? '' : row[c - 1 + j]); out.push(o); } return out; },
+        getDisplayValues: () => rng.getValues().map((row) => row.map((v) => (v == null ? '' : String(v)))),
         setValues: (v) => { for (let i = 0; i < nr; i++) { while (data.length < r + i) data.push([]); for (let j = 0; j < nc; j++) data[r - 1 + i][c - 1 + j] = v[i][j]; } return rng; },
         setValue: (v) => rng.setValues([[v]]),
         setFontWeight: () => rng,
@@ -32,10 +33,13 @@ function makeSheet(name) {
 }
 const sheets = {};
 const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = makeSheet(n)) };
+// the team's own order sheet (custom sizes, version 17): another spreadsheet, opened by its ID
+const ORDER_ID = '1testOrderSheetId0123456789abcdef', orderTabs = {};
+const orderSS = { getSheetByName: (n) => orderTabs[n] || null };
 const crypto = require('crypto');
 const props = {}, triggers = [];
 const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+  SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: (id) => { if (id !== ORDER_ID) throw new Error('no access'); return orderSS; } },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
   Session: { getScriptTimeZone: () => 'Asia/Kolkata' },
   Utilities: {
@@ -68,7 +72,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 16 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 17 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -126,7 +130,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 16', state().v === 16);
+expect('doGet says version 17', state().v === 17);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -371,7 +375,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 16 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 17 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -532,6 +536,90 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'sh-scan', type: 'WOSTEP', code: so3.id + '-01/5', act: 'RECV', from: [0, 'wait'], t: at(97) }]);
   expect('v15: a net of the order is scanned: its labels exist, so nothing more joins it', !r.refused.length && !ord(so3.id).wait);
   expect('v15: a send of 1001 nets or a window net is refused', as(T.token, [{ id: 'sh-x1', type: 'WOSHORT', net: SN, qty: 1001, t: at(98) }, { id: 'sh-x2', type: 'WOSHORT', net: 'XX', qty: 5, t: at(98) }]).refused.length === 2);
+
+  // ---- version 17: custom size orders from the team's order sheet ----
+  const WEB = 'Website Orders', AMZ = 'Amazon test';
+  const web = orderTabs[WEB] = makeSheet(WEB), amz = orderTabs[AMZ] = makeSheet(AMZ);
+  web.data.push(['Purchase Date', 'Shipment Date', 'Order Status', 'Order ID', 'Name', 'Phone', 'Product Type', '\nHeight        ', 'Width', 'UNIT of Measure', 'Color', 'Unit Qty', 'Total Qty', ' VELCRO \nROLL \nSIZE (mm)', 'Amazon Seller Note', 'Production Ready', 'Website Name']);
+  web.data.push(['Thu, 3 Dec, 2026']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9001', 'Secret Customer', '9999999999', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '6230', 'Magnetic Door Mosquito Net (Classic)', 'Ready']);
+  web.data.push(['02/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '#9002', 'Secret Customer', '', 'Window', '116', '112', 'CM', 'GREY', '2', '3', '4690', 'Grey', 'Ready']);
+  web.data.push(['', '', '', '', '', '', 'Window', '90', '70', 'cm', 'GREY', '1', '', '3330']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9003', 'Secret Customer', '', 'Door', '90', '200', 'CM', 'GREY', '1', '1', '', '', 'Ready']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9004', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Hold']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9005', 'Secret Customer', '', '', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Ready']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9006', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', '']);
+  web.data.push(['02/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', '#9007', 'Secret Customer', '', 'Door', '200', '90', 'CM', 'Royal Brown', '1', '1', '', '', 'Ready']);
+  amz.data.push(['Purchase Date', 'Shipment Date', 'Order Status', 'Order ID', 'Name', 'Phone Number', 'Custom Size\nHeight        Width', '', 'UNIT of Measure', 'Color', 'Unit Qty', 'Total Qty', ' VELCRO \nROLL \nSIZE (mm)', 'Amazon Seller Note', 'Payment Type', 'Production']);
+  amz.data.push(['01/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '403-1234567-7654321', 'Secret Customer', '9999999999', '44.5', '31', 'IN', 'WHITE', '1', '1', '3500', 'White\n44.5 inch x 31 inch - 1 qty', 'Amazon Link', 'Ready']);
+  amz.data.push(['01/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '402-1111111-2222222', 'Secret Customer', '', '9', '9', 'FT', 'BLACK', '1', '1', '', 'Bird net', 'Amazon Link', 'Ready']);
+  const cusGet = (tok) => JSON.parse(ctx.doGet({ parameter: { t: tok, custom: '1' } }).text);
+  r = call({ action: 'cusconfig', t: T.token, link: 'https://docs.google.com/spreadsheets/d/' + ORDER_ID + '/edit', tabs: [WEB, AMZ] });
+  expect('v17: only an admin sets the order sheet', !r.ok && /admin/.test(r.error));
+  r = call({ action: 'cusconfig', t: A.token, link: 'https://docs.google.com/spreadsheets/d/1someOtherSheetWeCannotOpen123/edit', tabs: [WEB, AMZ] });
+  expect('v17: a sheet the app cannot open is refused', !r.ok && /cannot open/.test(r.error));
+  r = call({ action: 'cusconfig', t: A.token, link: 'https://docs.google.com/spreadsheets/d/' + ORDER_ID + '/edit', tabs: [WEB, 'Nope'] });
+  expect('v17: a tab name that is not there is refused', !r.ok && /Nope/.test(r.error));
+  r = call({ action: 'cusconfig', t: A.token, link: 'https://docs.google.com/spreadsheets/d/' + ORDER_ID + '/edit#gid=1', tabs: [WEB, AMZ] });
+  expect('v17: admin sets the order sheet and its two tabs', r.ok && r.tabs.join() === WEB + ',' + AMZ);
+  as(T.token, [{ id: 'cu-rt', type: 'WORIGHT', badge: 'EMP-07', on: false, t: at(100) }]);
+  expect('v17: a worker without label printing cannot read custom orders', !cusGet(WK).ok);
+  let cl = cusGet(T.token);
+  const cOf = (id) => cl.orders.find((o) => o.id === id);
+  expect('v17: Ready rows are listed, Hold is counted, blank Production is left out', cl.ok && cOf('#9001') && cOf('#9002') && !cOf('#9004') && !cOf('#9006') && cl.hold === 1);
+  expect('v17: no name or phone ever leaves the order sheet', !/Secret Customer|9999999999/.test(JSON.stringify(cl)));
+  expect('v17: sorted by shipment date (2 Dec first)', cl.orders[0].ship.indexOf('2 December') >= 0);
+  expect('v17: a window order with 2 sizes: units, velcro and quantities read', cOf('#9002').problems.length === 0 && cOf('#9002').total === 3 && cOf('#9002').lines[1].unit === 'CM' && cOf('#9002').lines[0].vel === '4690');
+  expect('v17: the Amazon tab: every row is a window, the order number is its digits', cOf('403-1234567-7654321') && cOf('403-1234567-7654321').key === '40312345677654321' && !cOf('403-1234567-7654321').lines[0].door && !cOf('403-1234567-7654321').problems.length);
+  expect('v17: a door wider than high is stopped', /wider than it is high/.test(cOf('#9003').problems.join()));
+  expect('v17: no product type is stopped', /Product type/.test(cOf('#9005').problems.join()));
+  expect('v17: unit FT is stopped', /CM or IN/.test(cOf('402-1111111-2222222').problems.join()));
+  expect('v17: a Royal door is marked Royal, no velcro on doors', cOf('#9007').lines[0].royal && cOf('#9007').lines[0].col === 'BROWN' && !cOf('#9001').lines[0].royal && cOf('#9001').lines[0].vel === '');
+  const pk = (id) => { const o = cOf(id); return { tab: o.tab, row: o.row, id: o.id }; };
+  r = call({ action: 'cussend', t: WK, pick: [pk('#9001')] });
+  expect('v17: a worker cannot send to production', !r.ok);
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-1', pick: [pk('#9001'), pk('#9002'), pk('403-1234567-7654321'), pk('#9003')] });
+  const cord = (id) => get(T.token).wo.orders.find((o) => o.id === id);
+  expect('v17: sent: one work order per customer order, numbered C + order number', r.ok && r.orders.map((o) => o.id).join() === 'C9001,C9002,C40312345677654321' && r.refused.length === 1 && /wider/.test(r.refused[0].why));
+  expect('v17: a custom order: purpose Custom, ref = order number, one net per label', cord('C9002').purpose === 'Custom' && cord('C9002').ref === '#9002' && cord('C9002').nets.length === 3 && cord('C9002').custom.key === '9002');
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-1', pick: [pk('#9001')] });
+  expect('v17: the same send again (answer lost) makes nothing twice', r.again && get(T.token).wo.orders.filter((o) => /^C9001/.test(o.id)).length === 1);
+  const appCol = web.data[0].indexOf('App status');
+  expect('v17: an App status column is added at the end and filled on every row of the order', appCol === 17 && /^Sent to production · C9002 · 3 labels/.test(web.data[3][appCol]) && /^Sent to production/.test(web.data[4][appCol]) && /^Sent to production/.test(amz.data[1][amz.data[0].indexOf('App status')]));
+  expect('v17: no other cell of the order sheet changed', web.data[3].slice(0, 17).join('|') === '02/12/2026|Wed, 2 December, 2026|Order Received Paid|#9002|Secret Customer||Window|116|112|CM|GREY|2|3|4690|Grey|Ready|');
+  cl = cusGet(T.token);
+  expect('v17: sent orders leave the list', !cOf('#9001') && !cOf('#9002') && cl.sent >= 3);
+  // window net: Cutting, Stitching, Packing, Ready to ship. Barcode = 9002 + net 002
+  const wstep = (id, act, from, extra) => as(WK, [Object.assign({ id, type: 'WOSTEP', code: '9002002', act, from, t: at(110) }, extra || {})]);
+  r = wstep('cuw1', 'RECV', [0, 'wait']); wstep('cuw2', 'DONE', [0, 'recv']); wstep('cuw3', 'RECV', [1, 'wait']); r = wstep('cuw4', 'DONE', [1, 'recv']);
+  expect('v17: a custom window net scanned by its barcode: after Stitching it goes straight to Packing', !r.refused.length && netRow('C9002-02/3')[4] === 4);
+  wstep('cuw5', 'RECV', [4, 'wait']); wstep('cuw6', 'DONE', [4, 'recv']);
+  r = wstep('cuw7', 'RACKIN', [5, 'wait'], { loc: 'TOP' });
+  expect('v17: a custom net never goes into stock', r.refused.length === 1 && /never goes into stock/.test(r.refused[0].why));
+  r = wstep('cuw8', 'READY', [5, 'wait'], { dest: 'FBA' });
+  expect('v17: a custom net cannot go to FBA', r.refused.length === 1);
+  r = wstep('cuw9', 'READY', [5, 'wait'], { dest: 'Custom' });
+  expect('v17: Ready to ship', !r.refused.length && netRow('C9002-02/3')[5] === 'ready' && /^In production · 1 of 3 ready/.test(web.data[3][appCol]));
+  // door net: the 5 door steps
+  const dcode = '9001001';
+  [['cud1', 'RECV', [0, 'wait']], ['cud2', 'DONE', [0, 'recv']], ['cud3', 'RECV', [1, 'wait']], ['cud4', 'DONE', [1, 'recv']]].forEach((s) => { const q = as(WK, [{ id: s[0], type: 'WOSTEP', code: dcode, act: s[1], from: s[2], t: at(111) }]); if (q.refused.length) console.log(q.refused); });
+  expect('v17: a custom door net goes on to Stitch sides', netRow('C9001-01/1')[4] === 2);
+  r = as(T.token, [{ id: 'cud5', type: 'WOSET', codes: [dcode], step: 5, status: 'wait', reason: 'test', t: at(112) }, { id: 'cud6', type: 'WOSTEP', code: dcode, act: 'READY', dest: 'Custom', from: [5, 'wait'], t: at(112) }]);
+  expect('v17: all nets of the order ready: the sheet says Ready to ship', !r.refused.length && /^Ready to ship/.test(web.data[2][appCol]));
+  web.data.splice(1, 0, ['someone added a row above']); // the team inserts a row: the app finds the order again by its number
+  r = as(WK, [{ id: 'cud7', type: 'WOSTEP', code: dcode, act: 'SHIP', from: [6, 'ready'], t: at(113) }]);
+  expect('v17: rows moved in the order sheet: the status still goes on the right row', !r.refused.length && /^Shipped/.test(web.data[3][appCol]) && web.data[3][3] === '#9001');
+  // replacement: the same order number again
+  web.data.push(['03/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', '#9001', 'Secret Customer', '', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '', '', 'Ready']);
+  web.data.push(['03/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', 'Replacement\n#9001', 'Secret Customer', '', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '', 'Replacement', 'Ready']);
+  cl = cusGet(T.token);
+  const twice = cl.orders.filter((o) => o.id === '#9001');
+  expect('v17: the same order number again is stopped unless it says Replacement', twice.length === 2 && /Already sent/.test(twice[0].problems.join()) && !twice[1].problems.length && twice[1].rep === 1);
+  r = call({ action: 'cussend', t: T.token, pick: [{ tab: twice[1].tab, row: twice[1].row, id: '#9001' }] });
+  expect('v17: a replacement is order C9001R1 and its net numbers go on (barcode 9001002)', r.ok && r.orders[0].id === 'C9001R1' && !as(WK, [{ id: 'cur1', type: 'WOSTEP', code: '9001002', act: 'RECV', from: [0, 'wait'], t: at(114) }]).refused.length);
+  r = as(T.token, [{ id: 'cudel', type: 'WODELETE', orders: ['C9001R1'], reason: 'test', t: at(115) }]);
+  expect('v17: a deleted custom order frees its rows in the order sheet (App status cleared)', !r.refused.length && web.data[web.data.length - 1][appCol] === '');
+  expect('v17: an unknown number is not a work order net', as(WK, [{ id: 'cux', type: 'WOSTEP', code: '1234567', act: 'RECV', from: [0, 'wait'], t: at(116) }]).refused.length === 1);
   sheets.Snapshots.data.splice(1); // the snapshot tests below start with no copies
 }
 
