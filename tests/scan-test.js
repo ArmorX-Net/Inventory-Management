@@ -651,7 +651,7 @@ const STEPS = [
   await p7.click('[data-wo-lbl="' + wo7[0].id + '"]'); await p7.waitForSelector('#lblAsk'); await p7.click('[data-lsz="S"]');
   wo7 = await woOf7();
   expect('Print: 35 labels, the order no longer waits, WOPRINTED is logged', (await p7.$$('#print-area .lbl-wo')).length === 35 && !wo7[0].wait && (await S7()).log[0].type === 'WOPRINTED' && !(await p7.$('.wo-wait')));
-  await p7.evaluate((id) => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); [1, 2].forEach((k) => { s.wo.orders[id].nets[k].step = 5; }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'scan'; location.reload(); }, wo7[0].id);
+  await Promise.all([p7.waitForEvent('load'), p7.evaluate((id) => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); [1, 2].forEach((k) => { s.wo.orders[id].nets[k].step = 5; }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'scan'; location.reload(); }, wo7[0].id)]); // wait for the reload, not the old page
   await p7.waitForSelector('#scanIn');
   await p7.fill('#scanIn', wo7[0].id + '-01/35'); await p7.press('#scanIn', 'Enter');
   expect('rack-in card says "7 owed, ship first"', /7 owed, ship first/.test(await p7.textContent('.wo-owed')));
@@ -760,7 +760,8 @@ const STEPS = [
   await p8.click('[data-wo-bulk="RECV"][data-k="0"]');
   w8 = await S8();
   expect('manager: whole order received at Cutting in one tap', Object.values(w8.wo.orders.WOMQD002.nets).filter((x) => x.step === 0).every((x) => x.st === 'recv'));
-  expect('work orders page fits the phone', (await p8.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  const wide8 = await p8.evaluate(() => { const W = document.documentElement.clientWidth; return document.documentElement.scrollWidth <= 390 ? '' : ' (too wide: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > W + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right)).join(', ') + ')'; });
+  expect('work orders page fits the phone' + wide8, !wide8);
   await p8.evaluate(() => { location.hash = 'production'; }); await p8.waitForSelector('.wo-board');
   expect('production page shows where nets pile up (5 at Cutting, all in work)', /^5\s*Cutting\s*0 waiting · 5 in work/.test(await p8.textContent('.wo-col.pile')));
   expect('production page fits the phone', (await p8.evaluate(() => document.documentElement.scrollWidth)) <= 390);
