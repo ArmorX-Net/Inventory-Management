@@ -68,7 +68,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 15 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 16 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -126,7 +126,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 15', state().v === 15);
+expect('doGet says version 16', state().v === 16);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -286,6 +286,45 @@ post([{ id: 'pd5', type: 'PICKDONE', list: 'PL-5', qty: 2, short: [] }]);
 s = state();
 expect('picking done: who and when on the list, no number changes', s.picks.find((x) => x.list === 'PL-5').doneBy === 'Test Picker' && !!s.picks.find((x) => x.list === 'PL-5').doneAt && JSON.stringify([s.stock, s.shelf]) === st5);
 
+// ---- version 16: Picking done closes a list, delete a list any time, manager undo from the Scan log, IN from the top, remove a recount ----
+const PV = 'DN-205x95-BK', PVB = 'CR-C4-R4';
+post([{ type: 'BOXADD', loc: PVB, net: PV, qty: 10 }, { type: 'BOXADD', loc: 'TOP', net: PV, qty: 50 }]);
+const pv0 = state().stock[PV];
+post([{ id: 'pl6', type: 'PICKLIST', list: 'PL-6', keep: true, t: new Date().toISOString(), lines: [{ net: PV, qty: 3 }] }]);
+post([{ id: 'pd6', type: 'PICKDONE', list: 'PL-6', qty: 3, all: true, short: [], lines: [{ net: PV, qty: 3, from: [[PVB, 3]] }] }]);
+s = state();
+expect('v16 Picking done (all picked) on a "don\'t remove" list: closed, stock and box go down now', s.stock[PV] === pv0 - 3 && inb(PVB, PV) === 7 && s.picks.find((x) => x.list === 'PL-6').state === 'done' && s.picks.find((x) => x.list === 'PL-6').picked === 3);
+post([{ id: 'pl7', type: 'PICKLIST', list: 'PL-7', boxes: true, t: new Date().toISOString(), lines: [{ net: PV, qty: 9, from: [[PVB, 7], ['TOP', 2]] }] }]);
+post([{ id: 'pk7', type: 'PICKED', list: 'PL-7', net: PV, qty: 4 }]);
+s = state();
+expect('v16 list with box numbers: 9 off stock, 7 off the box and 2 off the top at Final', s.stock[PV] === pv0 - 12 && inb(PVB, PV) === 0 && inb('TOP', PV) === 48);
+r = call({ t: login('EMP-07', '5555').token, events: [{ id: 'pdw', type: 'PICKDEL', list: 'PL-7', t: new Date().toISOString() }] });
+expect('v16 a worker cannot delete a pick list', r.refused.length === 1 && state().picks.some((x) => x.list === 'PL-7'));
+post([{ id: 'pdl7', type: 'PICKDEL', list: 'PL-7', reason: 'Test or mistake' }]);
+s = state();
+expect('v16 delete a list after picking started: the 5 not picked go back to stock and the box, the 4 picked stay off, list gone', s.stock[PV] === pv0 - 7 && inb(PVB, PV) === 5 && inb('TOP', PV) === 48 && !s.picks.some((x) => x.list === 'PL-7'));
+post([{ id: 'pdl7b', type: 'PICKDEL', list: 'PL-7', reason: 'again' }]);
+expect('v16 deleting the same list again changes nothing', state().stock[PV] === pv0 - 7);
+post([{ id: 'mv1', type: 'MOVE', net: PV, qty: 3, from: 'TOP', loc: PVB, partAdd: [22], partDel: [] }]);
+s = state();
+const pvTop = s.shelf.find((y) => y.box === 'TOP' && y.net === PV);
+expect('v16 IN from the top: box +3, top −3 (a full box opened: part box 22), total unchanged', inb(PVB, PV) === 8 && pvTop.qty === 45 && pvTop.parts.join() === '22' && s.stock[PV] === pv0 - 7);
+post([{ id: 'mvu', type: 'UNDO', undoes: 'mv1', reason: 'Wrong box', net: PV, stock: {}, putAdd: { [PVB + '|' + PV]: { add: -3, drop: false }, ['TOP|' + PV]: { add: 3, drop: false } }, topParts: { [PV]: { add: [], del: [22] } } }]);
+s = state();
+expect('v16 undo of IN from the top: box and top back, total unchanged', inb(PVB, PV) === 5 && s.shelf.find((y) => y.box === 'TOP' && y.net === PV).qty === 48 && s.stock[PV] === pv0 - 7);
+r = call({ t: T.token, events: [{ id: 'mvu2', type: 'UNDO', undoes: 'mv1', reason: 'Wrong box', net: PV, stock: {}, putAdd: { [PVB + '|' + PV]: { add: -3, drop: false } }, t: new Date().toISOString() }] });
+expect('v16 a scan already undone cannot be undone again', r.refused.length === 1 && inb(PVB, PV) === 5);
+post([{ id: 'bx16', type: 'BOXADD', loc: PVB, net: PV, qty: 2 }]);
+r = call({ t: login('EMP-07', '5555').token, events: [{ id: 'bx16w', type: 'UNDO', undoes: 'bx16', reason: 'Wrong box', net: PV, stock: { [PV]: -2 }, putAdd: { [PVB + '|' + PV]: { add: -2, drop: false } }, t: new Date().toISOString() }] });
+expect('v16 a worker cannot undo someone else\'s scan', r.refused.length === 1 && inb(PVB, PV) === 7);
+post([{ id: 'bx16u', type: 'UNDO', undoes: 'bx16', reason: 'Wrong number', net: PV, stock: { [PV]: -2 }, putAdd: { [PVB + '|' + PV]: { add: -2, drop: false } } }]);
+expect('v16 a manager undoes any scan from the Scan log', inb(PVB, PV) === 5 && state().stock[PV] === pv0 - 7);
+post([{ type: 'BOXCOUNT', loc: PVB, net: PV, qty: 99 }]);
+r = call({ t: login('EMP-07', '5555').token, events: [{ id: 'cdw', type: 'COUNTDROP', keys: [PVB + '|' + PV], t: new Date().toISOString() }] });
+expect('v16 a worker cannot remove a waiting recount', r.refused.length === 1 && state().counts.some((x) => x.net === PV));
+post([{ id: 'cd1', type: 'COUNTDROP', net: PV, keys: [PVB + '|' + PV], reason: 'Counted wrong' }]);
+expect('v16 remove a waiting recount: gone, the box number and stock stay', !state().counts.some((x) => x.net === PV) && inb(PVB, PV) === 5 && state().stock[PV] === pv0 - 7);
+
 // ---- top of the racks as full boxes and part boxes (version 10) ----
 const TN = 'DN-205x95-GR';
 const topRow = () => (get(T.token).shelf.find((y) => y.box === 'TOP' && y.net === TN) || {});
@@ -332,7 +371,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 15 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 16 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
