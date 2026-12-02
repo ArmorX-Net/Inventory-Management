@@ -482,7 +482,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 14\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 15\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -549,9 +549,12 @@ const STEPS = [
   const stock7 = (await S7()).stock[NET];
   await p7.evaluate(() => { location.hash = 'pick'; }); await p7.waitForSelector('#pIn');
   await p7.fill('#pIn', '185x90 Black 100'); await p7.click('#pGo');
-  expect('pick list: 100 wanted, 92 in the box: 8 short, says what is on top', /8 short/.test(await p7.textContent('.pl-short')) && /108/.test(await p7.textContent('.pl-short')));
+  expect('pick list: 100 wanted, 92 in the box: short, says what is on top', /1 line is short/.test(await p7.textContent('.pl-short')) && /108/.test(await p7.textContent('.pl-short')));
+  expect('the top covers the short line: pick 92 from the box + 8 from the top box, no choice needed, no Send to production', /Pick 92 from the box \+ 8 from the top box/.test(await p7.textContent('.pl-short')) &&
+    /primary/.test(await p7.getAttribute('[data-pchoice="' + NET + '|keep"]', 'class')) && !(await p7.$('[data-pprod]')) && /Pick 92 from the box \+ 8 from the top box/.test(await p7.textContent('#pOut .sheet')));
   await p7.click('#pFin');
-  expect('Final asks for a choice on the short line first', /choose Keep, Cut or Remove/.test(await p7.textContent('#pMsg')) && !(await p7.$('#pYes')));
+  expect('Final goes straight to the question (the top covers the line)', !!(await p7.$('#pYes')));
+  await p7.click('#pNo');
   await p7.click('[data-pchoice="' + NET + '|cut"]');
   expect('cut: the list says 92', /92/.test(await p7.textContent('#pOut')));
   await p7.click('#pFin'); await p7.click('#pYes');
@@ -570,6 +573,39 @@ const STEPS = [
     expect('the list is already off the box, so the pop-up has no pick list line and still adds up, no warning', !(await p7.$('#boxInfo .pop-warn')) && !/On the pick list/.test(await p7.textContent('#boxInfo')));
   expect('the pop-up lines add up to the total', await p7.$eval('#boxInfo', (e) => e.querySelector('.pop-tot b').textContent === e.querySelector('.pl.sum b').textContent));
   expect('rack pop-up fits the phone', (await p7.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  // pick list short -> production (owner 2 Dec 2026): nothing in the box or on top, a manager sends nets to production in one tap
+  const SN7 = 'DN-230x140-BR', woOf7 = async () => Object.values((await S7()).wo.orders).filter((o) => o.net === SN7);
+  await p7.evaluate(() => { location.hash = 'pick'; }); await p7.waitForSelector('#pIn');
+  await p7.fill('#pIn', '230x140 Brown 4'); await p7.click('#pGo');
+  expect('short with nothing on top: "Pick 0 now, 4 short" and Send to production 25 / 50 / other', /Pick 0 now, 4 short/.test(await p7.textContent('.pl-short')) && (await p7.$$('[data-pprod]')).length === 3 && !!(await p7.$('.pls-q')));
+  expect('pick list with Send to production fits the phone', (await p7.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  if (process.env.SHOT_DIR) await p7.screenshot({ path: process.env.SHOT_DIR + '/short.png', fullPage: true });
+  await p7.click('[data-pprod="' + SN7 + '|25"]');
+  let wo7 = await woOf7();
+  expect('25 (1 box): a rack work order, labels not printed, 4 owed; the line says it was sent', wo7.length === 1 && wo7[0].qty === 25 && wo7[0].wait && wo7[0].owed === 4 && wo7[0].purpose === 'Rack' && /25.*sent to production/.test(await p7.textContent('.pl-short')) && (await S7()).log[0].type === 'WOSHORT');
+  expect('sent: the line is set to what is there (removed, nothing in the box)', /Removed · 25 sent to production/.test(await p7.textContent('#pOut .sheet')));
+  await p7.fill('#pIn', '230x140 Brown 3'); await p7.click('#pGo');
+  await p7.fill('#pq-' + SN7, '0'); await p7.click('[data-pprod="' + SN7 + '|q"]');
+  expect('other number: 0 is refused', /1 to 1000/.test(await p7.textContent('[data-pprodmsg="' + SN7 + '"]')));
+  await p7.fill('#pq-' + SN7, '10'); await p7.click('[data-pprod="' + SN7 + '|q"]');
+  wo7 = await woOf7();
+  expect('the same size again before its labels are printed joins the same order: 35 nets, 7 owed', wo7.length === 1 && wo7[0].qty === 35 && wo7[0].owed === 7);
+  await p7.evaluate(() => { location.hash = 'dashboard'; }); await p7.waitForSelector('.wo-wnote');
+  expect('dashboard: Labels to print names the order', /Labels to print:.*230x140 Brown 35/.test(await p7.textContent('.wo-wnote')));
+  if (process.env.SHOT_DIR) await p7.screenshot({ path: process.env.SHOT_DIR + '/dash.png' });
+  await p7.evaluate(() => { location.hash = 'orders'; }); await p7.waitForSelector('.wo-wait');
+  expect('Work orders: Labels to print shows the order with 7 owed', /230x140 Brown · 35 nets · 7 owed/.test((await p7.textContent('.wo-wait')).replace(/\s+/g, ' ')));
+  await p7.click('[data-wo-lbl="' + wo7[0].id + '"]'); await p7.waitForSelector('#lblAsk'); await p7.click('[data-lsz="S"]');
+  wo7 = await woOf7();
+  expect('Print: 35 labels, the order no longer waits, WOPRINTED is logged', (await p7.$$('#print-area .lbl-wo')).length === 35 && !wo7[0].wait && (await S7()).log[0].type === 'WOPRINTED' && !(await p7.$('.wo-wait')));
+  await p7.evaluate((id) => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); [1, 2].forEach((k) => { s.wo.orders[id].nets[k].step = 5; }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'scan'; location.reload(); }, wo7[0].id);
+  await p7.waitForSelector('#scanIn');
+  await p7.fill('#scanIn', wo7[0].id + '-01/35'); await p7.press('#scanIn', 'Enter');
+  expect('rack-in card says "7 owed, ship first"', /7 owed, ship first/.test(await p7.textContent('.wo-owed')));
+  await p7.click('[data-wo-box="TOP"]');
+  expect('after rack-in: "7 owed, ship first"', /7 owed, ship first/.test(await p7.textContent('#fb')));
+  await p7.fill('#scanIn', wo7[0].id + '-02/35'); await p7.press('#scanIn', 'Enter'); await p7.click('[data-wo-box="TOP"]');
+  expect('the next net: "6 owed, ship first"', /6 owed, ship first/.test(await p7.textContent('#fb')));
   await p7.close();
 
   // ---- door work orders (owner 23 Nov 2026): make an order, labels, one button per step, rack-in into stock, undo, problems ----

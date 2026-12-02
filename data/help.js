@@ -158,8 +158,10 @@ window.HELP_QA = [
     a: 'The picker takes the nets with <b>OUT</b> as usual: each one ticks the list. When finished, open the Pick list page and tap <b>Picking done</b> on that list. If some are not picked, the app says which, so tell the manager. The manager sees who picked it, when, and what is short, on the Pick list page and the Dashboard. No number changes.' },
   { t: 'Stock and dashboard', q: 'How do I undo Final on a pick list?', k: 'pick list undo final mistake add size change list',
     a: 'Managers: on the Pick list page tap <b>Undo Final</b> on that list, then <b>Yes</b>. Its nets go back into stock and the list comes back to change: add or remove lines, then tap <b>Final</b> again. Only before anything is picked from it. After picking has started, use <b>Not picked…</b> on a line, or make a new list for anything extra.' },
-  { t: 'Stock and dashboard', q: 'Why is a pick list line "short"?', k: 'pick list short not enough box top bring down keep cut remove warning',
-    a: 'Pickers take nets only from the boxes on the racks, never from the top. So the list compares each line with the <b>pick box</b> (for 210x100 also its backup boxes). If the box has fewer, the line is <b>short</b> and the app says how many are on top. Choose for each short line:<ul><li><b>Keep</b>: keep the full number; bring the rest down from the top first.</li><li><b>Cut to</b> the number in the box.</li><li><b>Remove line</b>: take it off this list and check it later.</li></ul>Then tap <b>Final</b> as usual.' },
+  { t: 'Stock and dashboard', q: 'Why is a pick list line "short"?', k: 'pick list short not enough box top bring down keep cut remove warning backup',
+    a: 'Pickers take nets only from the boxes on the racks. So the list compares each line with the <b>pick box</b> (for 210x100 also its backup boxes). If the box has fewer, the line is <b>short</b>.<ul><li>Enough on <b>top of the racks</b>? The app uses it by itself: <b>Pick 3 from the box + 2 from the top box</b>. Nothing to choose.</li><li>Still short? It says <b>Pick 3 now, 2 short</b>. Choose <b>Keep</b>, <b>Cut to</b> the number in the box, or <b>Remove line</b>. Managers can also <b>Send to production</b>.</li></ul>Then tap <b>Final</b> as usual.' },
+  { t: 'Stock and dashboard', q: 'How do I send a short size to production from the pick list? (managers)', k: 'send to production short pick list work order owed make more 25 50 box shortage',
+    a: 'On a short line tap <b>25 (1 box)</b>, <b>50 (2 boxes)</b>, or type a number and tap <b>Send</b>.<ul><li>It makes a work order for the rack boxes. The nets the list is short of are <b>owed</b>.</li><li>Whoever prints labels sees it on <b>Work orders</b> under <b>Labels to print</b> and taps <b>Print</b>.</li><li>Send the same size and colour again before its labels are printed? It joins the same order.</li><li>At Rack-in the app says <b>2 owed, ship first</b>.</li><li>No internet? It is saved and sent when the phone is back online.</li></ul>' },
   { t: 'Stock and dashboard', q: 'What does Final on the pick list do?', k: 'pick list final remove stock once picker check tick not picked back to stock short',
     a: 'Managers: when the list is complete, tap <b>Final</b>. Both answers save the list with its number, ready to print. <b>Yes, remove from stock</b>: all its nets come off stock in one go. <b>No, don\'t remove</b>: stock stays as it is and comes off when pickers tap OUT, which also ticks the list. Pickers then tap <b>OUT</b> as usual: for nets on the list it only ticks them off and takes them off the box, never off stock twice. The Pick list page shows what is picked and what is left. A net not picked: tap <b>Not picked…</b>, then <b>Back to stock</b> (still on the shelf, or the order was cancelled) or <b>Not on the shelf</b> (it stays off stock).<br>A <b>short</b> line (fewer in the box than on the list) needs a choice first: Keep, Cut or Remove.' },
   { t: 'Stock and dashboard', q: 'Is there a backup of the data?', k: 'snapshot backup restore reset zero daily',
@@ -230,7 +232,7 @@ window.HELP_SHEET = [
     ['Part-full is fine', 'Boxes hold what we really have: 20, 8, 5 or none.'],
     ['Reason', 'Every count that changes stock needs a reason.'],
     ['Classic = Royal', 'Same stock. One net per size and color.'],
-    ['Pick from boxes', 'Never from the top. Pick list short? Keep (bring down from top), Cut to the box, or Remove.'],
+    ['Pick from boxes', 'Pick list short? The app uses the top box first. Still short: Keep, Cut, Remove, or managers Send to production.'],
     ['Older mistakes', 'Ask a manager to change the box number on the Rack map.'] ] },
   { h: 'Pages', rows: [
     ['Scan station', 'IN and OUT. Check a box: scan a label to see it, nothing changes. Managers: Box recount.'],
@@ -299,10 +301,14 @@ window.HELP_TIPS = {
     ['What changes', 'The total of this net moves by the same difference. It is in the scan log with your reason.']] },
   FINAL: { h: 'Final (managers)', more: 'What does Final on the pick list do', lines: [
     ['What it does', 'Saves the list with its number, ready to print.'],
-    ['What you do', 'Choose for every short line first, then Final, then Yes or No.'],
+    ['What you do', 'Choose for every short line the top cannot cover, then Final, then Yes or No.'],
     ['What changes', '<b>Yes</b>: stock goes down now; OUT only ticks the list. <b>No</b>: stock goes down at OUT.']] },
   SHORT: { h: 'Short in the box', more: 'Why is a pick list line short', lines: [
-    ['Why', 'Pickers pick only from the boxes on the racks, never from the top.'],
-    ['Keep', 'Keep the full number and bring the rest down from the top first.'],
-    ['Cut or Remove', '<b>Cut</b> to what is in the box, or <b>Remove</b> the line and check it later.']] }
+    ['Why', 'Pickers pick only from the boxes on the racks.'],
+    ['Top first', 'Enough on top of the racks? The app uses it: pick from the box, then the top box.'],
+    ['Still short', '<b>Keep</b>, <b>Cut</b> to what is in the box, or <b>Remove</b> the line.']] },
+  SHORTPROD: { h: 'Send to production (managers)', more: 'How do I send a short size to production', lines: [
+    ['What it does', 'Makes a work order for the rack boxes. The short nets are owed.'],
+    ['What you tap', '25 (1 box), 50 (2 boxes), or type a number and Send.'],
+    ['What changes', 'Labels wait on Work orders. Stock changes only at Rack-in.']] }
 };
