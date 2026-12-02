@@ -68,7 +68,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 14 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 15 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -126,7 +126,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 14', state().v === 14);
+expect('doGet says version 15', state().v === 15);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -332,7 +332,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 14 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 15 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -466,6 +466,33 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   mq = get(T.token).wo.orders.find((o) => o.id === MO.id);
   expect('v14: whole order shipped at once: 3 shipped, 1 racked, done', !r.refused.length && mq.shipped === 3 && mq.racked === 1 && mq.ready === 0 && mq.state === 'done');
   expect('v14: old one-size orders still work (purpose Rack)', call({ action: 'wocreate', t: T.token, orders: [{ net: WN, qty: 1 }] }).orders[0].purpose === 'Rack');
+  // ---- version 15: pick list short → production (managers). One rack order, labels not printed; more of the same net joins it ----
+  const SN = 'DN-215x110-BR', ord = (id) => get(T.token).wo.orders.find((o) => o.id === id), shortOf = () => get(T.token).wo.orders.filter((o) => o.lines.length === 1 && o.lines[0].net === SN);
+  r = as(WK, [{ id: 'sh-w', type: 'WOSHORT', net: SN, qty: 25, owed: 2, t: at(90) }]);
+  expect('v15: a worker cannot send to production', r.refused.length === 1 && /manager/.test(r.refused[0].why) && !shortOf().length);
+  r = as(T.token, [{ id: 'sh-1', type: 'WOSHORT', net: SN, netName: '215x110 Brown', qty: 25, owed: 2, t: at(90) }]);
+  let so = shortOf()[0];
+  expect('v15: manager sends 25: a rack order, labels not printed, 2 owed, 25 nets', !r.refused.length && so && so.qty === 25 && so.wait === true && so.owed === 2 && so.purpose === 'Rack' && so.nets.length === 25 && !!netRow(so.id + '-25/25'));
+  r = as(T.token, [{ id: 'sh-1', type: 'WOSHORT', net: SN, qty: 25, owed: 2, t: at(90) }]);
+  expect('v15: the same send twice (phone sent again) is saved once', shortOf().length === 1 && ord(so.id).qty === 25);
+  r = as(T.token, [{ id: 'sh-2', type: 'WOSHORT', net: SN, qty: 25, owed: 3, t: at(91) }]);
+  so = ord(so.id);
+  expect('v15: labels not printed yet: the next send joins the same order (50 nets, 5 owed), the net codes follow', !r.refused.length && shortOf().length === 1 && so.qty === 50 && so.owed === 5 && so.nets.length === 50 && !!netRow(so.id + '-01/50') && !netRow(so.id + '-01/25') && !!netRow(so.id + '-50/50'));
+  r = as(T.token, [{ id: 'sh-p', type: 'WOPRINTED', order: so.id, qty: 50, t: at(92) }]);
+  expect('v15: labels printed: the order is no longer waiting', !r.refused.length && ord(so.id).wait === false);
+  r = as(T.token, [{ id: 'sh-3', type: 'WOSHORT', net: SN, qty: 10, owed: 1, t: at(93) }]);
+  const so2 = shortOf().find((o) => o.id !== so.id);
+  expect('v15: after printing, a new send makes a new order', !r.refused.length && shortOf().length === 2 && so2 && so2.qty === 10 && so2.wait && ord(so.id).qty === 50);
+  r = as(T.token, [{ id: 'sh-4', type: 'WOSHORT', net: SN, qty: 5, owed: 0, t: at(94) }, { id: 'sh-p2', type: 'WOPRINTED', order: so2.id, qty: 10, t: at(95) }]);
+  const so3 = shortOf().find((o) => o.id !== so.id && o.id !== so2.id);
+  expect('v15: labels printed from an older copy (10 of 15): the 10 keep their codes, the 5 added after become a new order', !r.refused.length && ord(so2.id).qty === 10 && !ord(so2.id).wait && !!netRow(so2.id + '-10/10') && !netRow(so2.id + '-15/15') &&
+    so3 && so3.qty === 5 && so3.wait && so3.nets.length === 5 && ord(so2.id).owed === 1 && so3.owed === 0 && nets().filter((x) => x[1] === so2.id).length === 10);
+  as(T.token, [{ id: 'sh-rt', type: 'WORIGHT', badge: 'EMP-07', on: false, t: at(96) }]);
+  r = as(WK, [{ id: 'sh-pw', type: 'WOPRINTED', order: so3.id, qty: 5, t: at(96) }]);
+  expect('v15: a worker without label printing cannot mark labels printed', r.refused.length === 1 && ord(so3.id).wait);
+  r = as(WK, [{ id: 'sh-scan', type: 'WOSTEP', code: so3.id + '-01/5', act: 'RECV', from: [0, 'wait'], t: at(97) }]);
+  expect('v15: a net of the order is scanned: its labels exist, so nothing more joins it', !r.refused.length && !ord(so3.id).wait);
+  expect('v15: a send of 1001 nets or a window net is refused', as(T.token, [{ id: 'sh-x1', type: 'WOSHORT', net: SN, qty: 1001, t: at(98) }, { id: 'sh-x2', type: 'WOSHORT', net: 'XX', qty: 5, t: at(98) }]).refused.length === 2);
   sheets.Snapshots.data.splice(1); // the snapshot tests below start with no copies
 }
 

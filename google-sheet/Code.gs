@@ -44,7 +44,7 @@
 //   (READY: kept apart, never in stock), then "Shipped" (SHIP) when it leaves. A manager can move ready nets to the racks
 //   (stock goes up then) and change where an order goes (WODEST). New columns: Work orders Purpose, Ref, Lines, Ready, Shipped;
 //   WO nets Dest, Ref. Old orders have no purpose: they go to the rack, as before.
-var VERSION = 14;
+var VERSION = 15;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -54,7 +54,7 @@ var LOCK_MIN = 15;          // first lock; doubles with every further lock, up t
 var LEVELS = ['Worker', 'Manager', 'Admin', 'Owner']; // Owner = the business owner: everything an admin can do, plus reset
 // Scan types that need more than Worker level. Everything else (production steps, rack-in, IN, OUT, pick, refill,
 // empty, swap, returns, undo of your own scan) is open to every signed-in worker.
-var NEEDS = { WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
+var NEEDS = { WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
 
 var STAGES = ['Label printed', 'Cutting', 'Stitching · base', 'Stitching · sides', 'Final finishing', 'Packing', 'On rack'];
 var TABS = {
@@ -68,7 +68,7 @@ var TABS = {
   'In boxes': ['Box', 'Net ID', 'Net', 'Qty', 'Updated', 'By', 'Event ID', 'Part boxes'],
   'Pick lists': ['List', 'Net ID', 'Net', 'Qty', 'Picked', 'Created', 'By', 'State', 'Updated', 'No', 'Stock', 'Note', 'Done by', 'Done at', 'From'],
   Snapshots: ['Snapshot', 'Time', 'By', 'Tab', 'Row'],
-  'Work orders': ['Order', 'Net ID', 'Net', 'Qty', 'Created', 'By', 'Due', 'State', 'Finished', 'Racked', 'Rejected', 'Note', 'Request', 'Purpose', 'Ref', 'Lines', 'Ready', 'Shipped'],
+  'Work orders': ['Order', 'Net ID', 'Net', 'Qty', 'Created', 'By', 'Due', 'State', 'Finished', 'Racked', 'Rejected', 'Note', 'Request', 'Purpose', 'Ref', 'Lines', 'Ready', 'Shipped', 'Labels', 'Owed'],
   'WO nets': ['Code', 'Order', 'No', 'Net ID', 'Step', 'Status', 'Last by', 'Last at', 'Box', 'Label', 'Received at', 'Reworks', 'Cut by', 'Base by', 'Sides by', 'Finish by', 'Pack by', 'Note', 'Dest', 'Ref'],
   'WO nets done': ['Code', 'Order', 'No', 'Net ID', 'Step', 'Status', 'Last by', 'Last at', 'Box', 'Label', 'Received at', 'Reworks', 'Cut by', 'Base by', 'Sides by', 'Finish by', 'Pack by', 'Note', 'Dest', 'Ref'],
   Production: ['Event ID', 'Time', 'Worker ID', 'Worker', 'Order', 'Net code', 'Net', 'Step', 'Action', 'Minutes', 'Box', 'Reason', 'Caused by', 'Entered by', 'Station', 'Before', 'After', 'Undone'],
@@ -882,6 +882,7 @@ function woApply_(ev, me, station) {
     var c = woParse_(ev.code), i = c ? W.idx[c.base] : null;
     if (i == null) return 'Work order net ' + (ev.code || '') + ' not found.';
     if (c.label < (Number(W.r[i][9]) || 1)) return 'Old label ' + ev.code + ': it was printed again, use the new label.';
+    woPrinted_(String(W.r[i][1])); // a net was scanned, so its labels exist
     var cur = woState_(W.r[i]);
     if (ev.from && (Number(ev.from[0]) !== cur[0] || String(ev.from[1]) !== cur[1])) return W.r[i][0] + ' is ' + woSay_(W.r[i]) + '.';
     return woOne_(ev, t, i, me.id, ev.act, { station: station, mgr: atLeast_(me.level, 'Manager') });
@@ -943,7 +944,7 @@ function woApply_(ev, me, station) {
     var q = woParse_(ev.code), ri = q ? W.idx[q.base] : null; if (ri == null) return 'Work order net ' + (ev.code || '') + ' not found.';
     var rr = W.r[ri].slice(), lab = Math.max(Number(rr[9]) || 1, Math.round(Number(ev.label) || 0));
     if (lab <= (Number(rr[9]) || 1)) return null; // already printed again
-    rr[9] = lab; woSet_(ri, rr);
+    rr[9] = lab; woSet_(ri, rr); woPrinted_(String(rr[1]));
     W.prod.push(prodRow_(ev, t, me.id, rr, null, 'Reprint label ' + lab, { station: station }));
     return null;
   }
@@ -959,9 +960,51 @@ function woApply_(ev, me, station) {
     W.prod.push([ev.id, t, b, workerName_(b), '', '', '', '', ev.on ? 'Label printing today: given' : 'Label printing today: taken away', '', '', '', '', me.id, station, '', '', '']);
     return null;
   }
+  if (ev.type === 'WOSHORT') return woShort_(ev, me, t, station);
+  if (ev.type === 'WOPRINTED') return woPrintedEv_(ev, me, t, station);
   if (ev.type === 'WOUNDO') return woUndo_(ev, me, t, station);
   if (ev.type === 'WODELETE') return woDelete_(ev, me, t, station);
   return 'Unknown work order scan.';
+}
+// pick list short (version 15, managers): send nets of one size and colour to production from the pick list. It makes a door work
+// order for the rack, labels not printed yet; whoever prints labels prints them on the Work orders page. More nets for the same size and
+// colour go into that order while its labels are not printed. ev.owed = nets the pick list is short of: Rack-in says "N owed, ship first".
+function woShort_(ev, me, t, station) {
+  var W = woLoad_(), id = String(ev.net || ''), q = Math.round(Number(ev.qty)), owed = Math.max(0, Math.min(q, Math.round(Number(ev.owed) || 0)));
+  if (!/^DN-\d{3}x\d{2,3}-(BK|BR|GR)$/.test(id)) return 'Not a door net.';
+  if (!(q >= 1 && q <= WO_MAX)) return '1 to ' + WO_MAX + ' nets.';
+  var hit = null;
+  W.o.forEach(function (o, i) { if (o[0] && String(o[18]) === 'wait' && String(o[7]) !== 'done' && String(o[1]) === id && (Number(o[3]) || 0) + q <= WO_MAX) hit = i; });
+  if (hit != null) {
+    var o = W.o[hit], was = Number(o[3]) || 0;
+    woResize_(hit, was + q); o[19] = (Number(o[19]) || 0) + owed;
+    W.prod.push([ev.id, t, me.id, workerName_(me.id), o[0], '', id, '', 'Pick list short: ' + q + ' more nets (' + was + ' -> ' + (was + q) + ')' + (owed ? ' · ' + owed + ' owed' : ''), '', '', '', '', me.id, station, '', '', '']);
+    return null;
+  }
+  var due = ev.due ? new Date(ev.due) : '';
+  woNew_({ lines: [{ net: id, qty: q, netName: String(ev.netName || '') }], qty: q, purpose: 'Rack', ref: '', note: String(ev.comment || 'Pick list short').slice(0, 200), due: due && !isNaN(due.getTime()) ? due.toISOString() : '' },
+    t, me, ev.id, { full: ev.id, wait: true, owed: owed, station: station });
+  return null;
+}
+// the labels of an order were printed. ev.qty = how many labels: if more nets were added since (that phone had an older copy), the
+// printed labels keep working and the nets added after them become a new order, labels not printed yet.
+function woPrintedEv_(ev, me, t, station) {
+  if (!canLabels_(me)) return 'Only a manager, or someone with label printing today, can print labels.';
+  var W = woLoad_(), oi = W.oidx[ev.order]; if (oi == null) return 'Work order ' + ev.order + ' not found.';
+  var o = W.o[oi], q = Number(o[3]) || 0, p = Math.round(Number(ev.qty)) || q, extra = '';
+  if (String(o[18]) === 'wait' && p >= 1 && p < q && (W.byOrder[o[0]] || []).every(function (i) { return String(W.r[i][5]) === 'wait' && !Number(W.r[i][4]); })) {
+    var owed = Number(o[19]) || 0, net = String(o[1]), list = (W.byOrder[o[0]] || []).slice();
+    var keep = [], move = [];
+    list.forEach(function (i) { (Number(W.r[i][2]) <= p ? keep : move).push(i); });
+    move.forEach(function (i) { var b = []; delete W.idx[W.r[i][0]]; for (var k = 0; k < WO_N; k++) b.push(''); woSet_(i, b); }); // woNew_ makes fresh rows for these nets
+    W.byOrder[o[0]] = keep; woResize_(oi, p); o[19] = Math.min(owed, p); // the printed nets keep their numbers 1..p
+    var row = woNew_({ lines: [{ net: net, qty: q - p, netName: String(o[2] || '') }], qty: q - p, purpose: 'Rack', ref: '', note: String(o[11] || ''), due: o[6] ? iso_(o[6]) : '' },
+      t, me, '', { full: ev.id + '#new', wait: true, owed: Math.max(0, owed - p), station: station });
+    extra = ' · ' + (q - p) + ' nets added after it moved to ' + row[0];
+  }
+  woPrinted_(String(o[0]));
+  W.prod.push([ev.id, t, me.id, workerName_(me.id), o[0], '', o[1], '', 'Labels printed: ' + (Number(o[3]) || 0) + extra, '', '', '', '', me.id, station, '', '', '']);
+  return null;
 }
 // undo a work order scan (your own, within 15 minutes on your phone; a manager any): the net goes back to where it was,
 // the person's numbers go down again, and a rack-in comes off stock and the box
@@ -1077,35 +1120,59 @@ function woCreate_(me, body) {
     var pur = String(o.purpose || 'Rack'); if (WO_PURPOSE.indexOf(pur) < 0) pur = 'Rack';
     orders.push({ lines: keys.map(function (k) { return merged[k]; }), qty: tot, purpose: pur, ref: String(o.ref || '').slice(0, 60), note: String(o.note || '').slice(0, 200), due: o.due });
   }
-  var pr = PropertiesService.getScriptProperties(), no = Number(pr.getProperty('WO_SEQ_MQD')) || 0;
-  W.o.forEach(function (o) { var m = /^WOMQD(\d+)$/.exec(String(o[0])); if (m) no = Math.max(no, Number(m[1])); });
   orders.forEach(function (o) {
-    var q = o.qty, code = woCode_(++no), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
-    var row = [code, one ? o.lines[0].net : 'MIX', one ? o.lines[0].netName : o.lines.length + ' sizes', q, t, workerName_(me.id), due && !isNaN(due.getTime()) ? due : '', 'open', '', 0, 0, o.note, req,
-      o.purpose, o.ref, o.lines.map(function (l) { return l.net + ':' + l.qty; }).join(','), 0, 0];
-    W.oidx[code] = W.o.length; W.odirty[W.o.length] = 1; W.o.push(row);
-    W.byOrder[code] = [];
-    var k = 0;
-    o.lines.forEach(function (l) {
-      for (var c = 0; c < l.qty; c++) {
-        k++;
-        var nr = [woNetCode_(code, k, q), code, k, l.net, 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', '', '', ''];
-        W.idx[nr[0]] = W.r.length; W.byOrder[code].push(W.r.length); W.dirty[W.r.length] = 1; W.r.push(nr);
-      }
-    });
-    W.prod.push([body.req ? req + '-' + code : 'MK-' + code, t, me.id, workerName_(me.id), code, '', row[1], '', 'Order made: ' + q + ' nets' + (one ? '' : ' in ' + o.lines.length + ' sizes') + ', labels printed' + (o.purpose !== 'Rack' ? ' · for ' + o.purpose + (o.ref ? ' ' + o.ref : '') : ''), '', '', '', '', me.id, body.station || '', '', '', '']);
+    var row = woNew_(o, t, me, req, { id: body.req ? req + '-' : 'MK-', station: body.station || '' });
     out.push(woOrderOut_(row));
   });
-  pr.setProperty('WO_SEQ_MQD', String(no));
   return { ok: true, v: VERSION, orders: out };
 }
+// the next order number (never used twice, also after orders were deleted, unless a manager restarts numbering)
+function woNextCode_() {
+  var W = woLoad_(), pr = PropertiesService.getScriptProperties(), no = Number(pr.getProperty('WO_SEQ_MQD')) || 0;
+  W.o.forEach(function (o) { var m = /^WOMQD(\d+)$/.exec(String(o[0])); if (m) no = Math.max(no, Number(m[1])); });
+  pr.setProperty('WO_SEQ_MQD', String(++no));
+  return woCode_(no);
+}
+// make one order: o = { lines: [{ net, qty, netName }], qty, purpose, ref, note, due }. x.wait: labels not printed yet (version 15),
+// x.owed: nets a pick list is short of. Returns the order row.
+function woNew_(o, t, me, req, x) {
+  var W = woLoad_(), q = o.qty, code = woNextCode_(), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
+  var row = [code, one ? o.lines[0].net : 'MIX', one ? o.lines[0].netName : o.lines.length + ' sizes', q, t, workerName_(me.id), due && !isNaN(due.getTime()) ? due : '', 'open', '', 0, 0, o.note, req,
+    o.purpose, o.ref, o.lines.map(function (l) { return l.net + ':' + l.qty; }).join(','), 0, 0, x.wait ? 'wait' : '', x.owed || 0];
+  W.oidx[code] = W.o.length; W.odirty[W.o.length] = 1; W.o.push(row);
+  W.byOrder[code] = [];
+  var k = 0;
+  o.lines.forEach(function (l) {
+    for (var c = 0; c < l.qty; c++) {
+      k++;
+      var nr = [woNetCode_(code, k, q), code, k, l.net, 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', '', '', ''];
+      W.idx[nr[0]] = W.r.length; W.byOrder[code].push(W.r.length); W.dirty[W.r.length] = 1; W.r.push(nr);
+    }
+  });
+  W.prod.push([x.full || x.id + code, t, me.id, workerName_(me.id), code, '', row[1], '', 'Order made: ' + q + ' nets' + (one ? '' : ' in ' + o.lines.length + ' sizes') + (x.wait ? ', labels not printed yet' : ', labels printed') +
+    (o.purpose !== 'Rack' ? ' · for ' + o.purpose + (o.ref ? ' ' + o.ref : '') : '') + (x.owed ? ' · ' + x.owed + ' owed to a pick list' : ''), '', '', '', '', me.id, x.station || '', '', '', '']);
+  return row;
+}
+// an order whose labels are not printed yet gets a new size (qty nets, numbered 1..qty again): the net codes follow, e.g. -07/25 -> -07/50
+function woResize_(oi, qty) {
+  var W = woLoad_(), o = W.o[oi], code = String(o[0]), list = W.byOrder[code] || [], net = String(o[1]);
+  list.forEach(function (i) { var r = W.r[i].slice(); delete W.idx[r[0]]; r[0] = woNetCode_(code, r[2], qty); W.idx[r[0]] = i; woSet_(i, r); });
+  for (var k = list.length + 1; k <= qty; k++) {
+    var nr = [woNetCode_(code, k, qty), code, k, net, 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', '', '', ''];
+    W.idx[nr[0]] = W.r.length; list.push(W.r.length); W.dirty[W.r.length] = 1; W.r.push(nr);
+  }
+  W.byOrder[code] = list;
+  o[3] = qty; o[15] = net + ':' + qty; W.odirty[oi] = 1;
+}
+// labels exist for this order now (printed, or a net of it was scanned): never merge more nets into it
+function woPrinted_(order) { var W = woLoad_(), oi = W.oidx[order]; if (oi != null && String(W.o[oi][18]) === 'wait') { W.o[oi][18] = ''; W.odirty[oi] = 1; } }
 function woLines_(o) { // [{ net, qty }] of an order: the Lines column, or the one net of an older order
   var s = String(o[15] || '');
   if (!s) return o[1] && o[1] !== 'MIX' ? [{ net: String(o[1]), qty: Number(o[3]) || 0 }] : [];
   return s.split(',').map(function (p) { var a = p.split(':'); return { net: a[0], qty: Number(a[1]) || 0 }; });
 }
 function woOrderOut_(o) { return { id: String(o[0]), net: String(o[1]), qty: Number(o[3]) || 0, created: iso_(o[4]), by: String(o[5] || ''), due: iso_(o[6]), state: String(o[7] || 'open'), finished: iso_(o[8]), racked: Number(o[9]) || 0, rejected: Number(o[10]) || 0, note: String(o[11] || ''),
-  purpose: woPurpose_(o), ref: String(o[14] || ''), lines: woLines_(o), ready: Number(o[16]) || 0, shipped: Number(o[17]) || 0 }; }
+  purpose: woPurpose_(o), ref: String(o[14] || ''), lines: woLines_(o), ready: Number(o[16]) || 0, shipped: Number(o[17]) || 0, wait: String(o[18]) === 'wait', owed: Number(o[19]) || 0 }; }
 // what the phones get: open orders with every net (where it is, who has it), and orders finished in the last 30 days.
 // Managers also get the last 35 days of production numbers. Workers never get the numbers per person.
 function woRead_(me) {
