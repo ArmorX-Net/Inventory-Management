@@ -250,8 +250,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   //   owner 23 Nov 2026 evening)
   var LBL_SIZES = { S: { name: 'Small', dim: '50 × 25 mm', page: '50.3mm 25.1mm', margin: '0.25mm 0.25mm 0 0.25mm' }, L: { name: 'Large', dim: '4 × 6 in, landscape', page: '152.4mm 101.6mm', margin: '0' } };
   function printLabels(nodes, size, done) { // done: called once the labels went to the printer (not when the size question is cancelled)
-    if (size !== '50x25') { printNow(nodes, size); if (done) done(); return; }
-    askLabelSize(function (k) { printNow(nodes, k); if (done) done(); });
+    if (size !== '50x25') { printNow(nodes, size, done); return; }
+    askLabelSize(function (k) { printNow(nodes, k, done); });
   }
   function askLabelSize(go) { // which labels are in the printer? Small or Large, remembered on this phone
     var old = document.getElementById('lblAsk'); if (old) old.remove();
@@ -276,7 +276,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       svg.style.width = (modules * mm).toFixed(3) + 'mm'; svg.style.height = '26mm'; svg.style.padding = '0 ' + (QUIET * mm).toFixed(2) + 'mm';
     });
   }
-  function printNow(nodes, size) {
+  function printNow(nodes, size, done) { // done: called once the labels went to the printer or into a PDF
     var area = document.getElementById('print-area'); area.innerHTML = '';
     nodes.forEach(function (n) { area.appendChild(n); });
     var lbl = LBL_SIZES[size];
@@ -286,8 +286,154 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!st) { st = document.createElement('style'); st.id = 'page-size'; document.head.appendChild(st); }
     var dim = lbl ? lbl.page : size === 'A4' ? 'A4 landscape' : 'A4 portrait';
     st.textContent = '@page{size:' + dim + ';margin:' + (lbl ? lbl.margin : '10mm') + '}';
+    if (lbl && isPhone()) { askPdf(nodes.length, size, done); return; } // a phone's print screen shows A4 until the printer is chosen: offer an exact-size PDF
     toast(lbl ? 'Opening print dialog: thermal printer, ' + lbl.name + ' labels ' + lbl.dim + ', margins None, no headers and footers.' : 'Opening print dialog: normal printer, ' + dim + '.');
     setTimeout(function () { try { window.print(); } catch (e) {} }, 150);
+    if (done) done();
+  }
+  function isPhone() { try { return window.matchMedia('(pointer:coarse)').matches; } catch (e) { return false; } }
+
+  // LABELS AS PDF (owner 3 Dec 2026): a phone's print screen shows A4 until the thermal printer and its paper are chosen, and
+  // some phones ignore the label size. The PDF carries the exact label size on every page (Small 50.3 x 25.1 mm, Large 152.4 x 101.6 mm
+  // landscape), one label per page, pure black and white, so any phone prints it right. The labels are laid out exactly as for printing,
+  // then drawn: text, black fills and borders, and the barcode bars snapped to whole dots.
+  function askPdf(count, size, done) {
+    var z = LBL_SIZES[size], old = document.getElementById('pdfAsk'); if (old) old.remove();
+    var el = document.createElement('div'); el.className = 'pop'; el.id = 'pdfAsk';
+    el.innerHTML = '<div class="pop-card lbl-ask" role="dialog" aria-modal="true" aria-label="Print labels"><h3>' + count + ' label' + (count === 1 ? '' : 's') + ' · ' + z.name + ' ' + z.dim + '</h3>' +
+      '<button type="button" class="btn primary pdf-go" data-pdf="pdf"><b>Get PDF (exact size)</b><span>Best on a phone</span></button>' +
+      '<div class="small">Open the PDF, tap Print or Share, choose the <b>thermal printer</b>, paper <b>' + (size === 'L' ? '4 x 6 in, landscape' : '50 x 25 mm') + '</b>, scale <b>100</b>.</div>' +
+      '<div class="pdf-row"><button type="button" class="btn" data-pdf="print">Print from this page</button><button type="button" class="btn dark" data-pdf="">Cancel</button></div></div>';
+    document.body.appendChild(el); document.body.classList.add('pop-on');
+    var close = function () { el.remove(); document.body.classList.remove('pop-on'); };
+    el.onclick = function (e) {
+      var b = e.target.closest('[data-pdf]'); if (!b && e.target !== el) return;
+      close(); var k = b ? b.dataset.pdf : '';
+      if (k === 'print') { toast('Choose the thermal printer and paper ' + z.dim + ' in the print screen, margins None.'); setTimeout(function () { try { window.print(); } catch (x) {} }, 150); if (done) done(); }
+      if (k === 'pdf') { toast('Making the PDF…'); labelsPdf(size).then(function (blob) { savePdf(blob, size, count); if (done) done(); }, function (x) { toast('Could not make the PDF (' + (x && x.message || x) + '). Use Print from this page.'); }); }
+    };
+  }
+  function savePdf(blob, size, count) {
+    var a = document.createElement('a'), d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+    a.href = URL.createObjectURL(blob); a.download = 'ArmorX labels ' + LBL_SIZES[size].name + ' ' + count + ' ' + p(d.getDate()) + p(d.getMonth() + 1) + String(d.getFullYear()).slice(2) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+    toast('PDF ready: ' + count + ' label' + (count === 1 ? '' : 's') + ', ' + LBL_SIZES[size].dim + '. Open it and print on the thermal printer.');
+  }
+  var printCss = null;
+  function printRulesCss() { // the @media print rules of styles.css, to lay the labels out on screen exactly as on paper
+    if (printCss !== null) return printCss;
+    var out = [];
+    Array.prototype.forEach.call(document.styleSheets, function (sh) {
+      var rules; try { rules = sh.cssRules; } catch (e) { return; }
+      (function walk(rs) { Array.prototype.forEach.call(rs || [], function (r) {
+        if (r.media && r.cssRules) { if (/\bprint\b/.test(r.media.mediaText)) Array.prototype.forEach.call(r.cssRules, function (x) { out.push(x.cssText); }); else if (!/\bscreen\b|width|pointer|hover|prefers/.test(r.media.mediaText)) walk(r.cssRules); }
+      }); })(rules);
+    });
+    printCss = out.join('\n'); return printCss;
+  }
+  function pdfSnapshot(size) { // lay the print area out as paper, record what to draw on each label (in mm from the label's top left)
+    var area = document.getElementById('print-area'), sim = document.createElement('style'), z = LBL_SIZES[size], PX = 25.4 / 96, pages = [];
+    var css = printRulesCss(); if (!/#print-area/.test(css)) throw new Error('print layout not found');
+    var sx = window.scrollX, sy = window.scrollY; sim.textContent = css; document.head.appendChild(sim);
+    try {
+      Array.prototype.forEach.call(area.children, function (lb) {
+        var R = lb.getBoundingClientRect(), ops = [];
+        var mx = function (x) { return (x - R.left) * PX; }, my = function (y) { return (y - R.top) * PX; };
+        var box = function (r, c) { if (r.width > 0 && r.height > 0) ops.push({ k: 'r', x: mx(r.left), y: my(r.top), w: r.width * PX, h: r.height * PX, c: c }); };
+        (function walk(el) {
+          var cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return;
+          var r = el.getBoundingClientRect();
+          if (el.tagName === 'rect') { box(r, cs.fill && cs.fill !== 'none' ? cs.fill : '#000'); return; }
+          if (!/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(cs.backgroundColor)) box(r, cs.backgroundColor);
+          if (/gradient/.test(cs.backgroundImage)) stripes(cs.backgroundImage, r).forEach(function (s) { box(s, s.c); });
+          ['Top', 'Right', 'Bottom', 'Left'].forEach(function (sd) {
+            var w = parseFloat(cs['border' + sd + 'Width']) || 0; if (!w || cs['border' + sd + 'Style'] === 'none') return;
+            var c = cs['border' + sd + 'Color'];
+            box(sd === 'Top' ? { left: r.left, top: r.top, width: r.width, height: w } : sd === 'Bottom' ? { left: r.left, top: r.bottom - w, width: r.width, height: w } :
+              sd === 'Left' ? { left: r.left, top: r.top, width: w, height: r.height } : { left: r.right - w, top: r.top, width: w, height: r.height }, c);
+          });
+          Array.prototype.forEach.call(el.childNodes, function (n) {
+            if (n.nodeType === 1) { walk(n); return; }
+            if (n.nodeType !== 3 || !/\S/.test(n.data)) return;
+            var font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily, re = /\S+/g, m, rg = document.createRange();
+            while ((m = re.exec(n.data))) {
+              rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
+              var rr = rg.getClientRects(); if (!rr.length) continue;
+              var t = m[0]; if (cs.textTransform === 'uppercase') t = t.toUpperCase(); else if (cs.textTransform === 'lowercase') t = t.toLowerCase();
+              var q = rr[0]; ops.push({ k: 't', x: mx(q.left), y: my(q.top), w: q.width * PX, h: q.height * PX, t: t, f: font, ls: cs.letterSpacing, c: cs.color });
+            }
+          });
+        })(lb);
+        pages.push({ ops: ops, ox: size === 'S' ? 0.25 : 0, oy: size === 'S' ? 0.25 : 0 });
+      });
+    } finally { sim.remove(); window.scrollTo(sx, sy); }
+    return pages;
+  }
+  function stripes(bg, r) { // repeating-linear-gradient(90deg, colour a b, …): the label stripes, as plain rectangles
+    var m = /repeating-linear-gradient\(90deg,\s*(.*)\)$/.exec(bg); if (!m) return [];
+    var stops = [], re = /(rgba?\([^)]*\)|#[0-9a-f]+|\w+)\s+([\d.]+)px(?:\s+([\d.]+)px)?/gi, s;
+    while ((s = re.exec(m[1]))) stops.push({ c: s[1], a: +s[2], b: s[3] === undefined ? null : +s[3] });
+    if (!stops.length) return [];
+    var segs = [], last = 0; stops.forEach(function (st) { var a = Math.max(st.a, last), b = st.b === null ? a : st.b; segs.push({ c: st.c, a: a, b: b }); last = b; });
+    var per = last, out = []; if (!(per > 0.5)) return [];
+    for (var x0 = 0; x0 < r.width; x0 += per) segs.forEach(function (g) { var a = x0 + g.a, b = Math.min(r.width, x0 + g.b); if (b > a) out.push({ left: r.left + a, top: r.top, width: b - a, height: r.height, c: g.c }); });
+    return out;
+  }
+  function labelsPdf(size) {
+    var pages = pdfSnapshot(size), z = LBL_SIZES[size], dims = z.page.split(' ').map(parseFloat), K = size === 'S' ? 16 : 12; // dots per mm (Small 406 dpi, Large 305 dpi)
+    var W = Math.round(dims[0] * K), H = Math.round(dims[1] * K), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d'), imgs = [], i = 0;
+    var dark = function (c) { var v = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(c || ''); if (!v) return !/^(#fff|#ffffff|white)$/i.test(String(c)); if (v[4] !== undefined && +v[4] < 0.5) return null; return (0.3 * v[1] + 0.59 * v[2] + 0.11 * v[3]) < 160; }; // pure black or pure white only
+    function draw(pg) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      pg.ops.forEach(function (o) {
+        var d = dark(o.c); if (d === null) return; ctx.fillStyle = d ? '#000' : '#fff';
+        var x = (o.x + pg.ox) * K, y = (o.y + pg.oy) * K, w = o.w * K, h = o.h * K;
+        if (o.k === 'r') { var x1 = Math.round(x), y1 = Math.round(y); ctx.fillRect(x1, y1, Math.max(1, Math.round(x + w) - x1), Math.max(1, Math.round(y + h) - y1)); return; }
+        ctx.save(); ctx.font = o.f.replace(/([\d.]+)px/, function (a, n) { return (n * 25.4 / 96 * K) + 'px'; });
+        if ('letterSpacing' in ctx && o.ls && o.ls !== 'normal') ctx.letterSpacing = (parseFloat(o.ls) * 25.4 / 96 * K) + 'px';
+        var mt = ctx.measureText(o.t), asc = mt.fontBoundingBoxAscent, dsc = mt.fontBoundingBoxDescent;
+        if (!(asc > 0)) { asc = parseFloat(ctx.font.match(/([\d.]+)px/)[1]) * 0.8; dsc = asc / 4; }
+        ctx.textBaseline = 'alphabetic'; ctx.translate(x, y + (h - asc - dsc) / 2 + asc);
+        if (mt.width > 0) ctx.scale(w / mt.width, 1); // same width as on the page, whatever font this phone has
+        ctx.fillText(o.t, 0, 0); ctx.restore();
+      });
+      var px = ctx.getImageData(0, 0, W, H).data, row = Math.ceil(W / 8), bits = new Uint8Array(row * H);
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) { var p = (y * W + x) * 4; if (px[p] * 0.3 + px[p + 1] * 0.59 + px[p + 2] * 0.11 >= 128) bits[y * row + (x >> 3)] |= 0x80 >> (x & 7); } // 1 = white, 0 = black (paints)
+      return bits;
+    }
+    function deflate(u8) {
+      if (!window.CompressionStream) return Promise.resolve(null);
+      try { var cs = new CompressionStream('deflate'), w = cs.writable.getWriter(); w.write(u8); w.close(); return new Response(cs.readable).arrayBuffer().then(function (b) { return new Uint8Array(b); }, function () { return null; }); } catch (e) { return Promise.resolve(null); }
+    }
+    return new Promise(function (ok, bad) {
+      (function next() {
+        if (i >= pages.length) { try { ok(buildPdf(imgs, dims, W, H)); } catch (e) { bad(e); } return; }
+        var raw; try { raw = draw(pages[i++]); } catch (e) { bad(e); return; }
+        deflate(raw).then(function (zd) { imgs.push(zd ? { d: zd, z: 1 } : { d: raw, z: 0 }); setTimeout(next, 0); }, bad);
+      })();
+    });
+  }
+  function buildPdf(imgs, dims, W, H) { // one page per label, page = the label size, the label is a 1-bit black image filling the page
+    var parts = [], off = [], len = 0, enc = new TextEncoder(), wpt = (dims[0] * 72 / 25.4).toFixed(3), hpt = (dims[1] * 72 / 25.4).toFixed(3);
+    var add = function (x) { var b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    var obj = function (n, body, stream) { off[n] = len; add(n + ' 0 obj\n' + body); if (stream) { add('\nstream\n'); add(stream); add('\nendstream'); } add('\nendobj\n'); };
+    var n = imgs.length, kids = [];
+    add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    for (var i = 0; i < n; i++) kids.push((3 + i * 3) + ' 0 R');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Count ' + n + ' /Kids [' + kids.join(' ') + '] >>');
+    imgs.forEach(function (im, i) {
+      var p = 3 + i * 3, cs = enc.encode('q ' + wpt + ' 0 0 ' + hpt + ' 0 0 cm 0 g /L Do Q');
+      obj(p, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + wpt + ' ' + hpt + '] /Resources << /XObject << /L ' + (p + 2) + ' 0 R >> >> /Contents ' + (p + 1) + ' 0 R >>');
+      obj(p + 1, '<< /Length ' + cs.length + ' >>', cs);
+      obj(p + 2, '<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ImageMask true /BitsPerComponent 1 /Decode [0 1] /Interpolate false /Length ' + im.d.length + (im.z ? ' /Filter /FlateDecode' : '') + ' >>', im.d);
+    });
+    var total = 3 + n * 3, xref = len, x = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+    for (var k = 1; k < total; k++) x += String(off[k]).padStart(10, '0') + ' 00000 n \n';
+    add(x + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(parts, { type: 'application/pdf' });
   }
 
   // ---------- views ----------
@@ -2338,7 +2484,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     barcode(el.querySelector('.bc'), code, null, '9mm');
     return el;
   }
-  function woPrint(o, list, done) { if (o.purpose === 'Custom') { cusPrint(list.map(function (x) { return woLabel(o, x); }), done); return; } printLabels(list.map(function (x) { return woLabel(o, x); }), '50x25', done); }
+  function woPrint(o, list, done) { cusPrint(list.map(function (x) { return woLabel(o, x); }), done); } // work order net labels: Small only (owner 3 Dec 2026)
   // a custom net's label, Small 50 x 25 mm only (owner 2 Dec 2026): title, order number + net number, barcode, size with unit and colour,
   // shipment date and velcro roll size (windows). Solid black.
   function cusLabel(o, x) {
@@ -2357,7 +2503,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (m && M.indexOf(m[2].toLowerCase()) >= 0) return woPad(m[1], 2) + woPad(M.indexOf(m[2].toLowerCase()) / 3 + 1, 2) + m[3].slice(2);
     return d ? woPad(d[1], 2) + woPad(d[2], 2) + d[3].slice(2) : '';
   }
-  function cusPrint(nodes, done) { if (!nodes.length) return; printNow(nodes, 'S'); if (done) done(); } // custom labels: always Small
+  function cusPrint(nodes, done) { if (!nodes.length) return; printNow(nodes, 'S', done); } // work order and custom net labels: always Small 50 x 25, no size question
 
   // ---- the scan station: a WO label shows the net, where it is, and the one next step ----
   function woScan(code) {
@@ -2726,7 +2872,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     toast(ids.length + ' work order' + (ids.length > 1 ? 's' : '') + ' deleted.');
     viewOrders();
   }
-  function woPrintMany(os) { var nodes = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { nodes.push(woLabel(o, x)); }); }); if (!nodes.length) return; if (os.every(function (o) { return o.purpose === 'Custom'; })) cusPrint(nodes); else printLabels(nodes, '50x25'); }
+  function woPrintMany(os) { var nodes = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { nodes.push(woLabel(o, x)); }); }); cusPrint(nodes); }
   function woRight(id, on) {
     var r = woState().rights; r.ids = (r.ids || []).filter(function (x) { return x !== id; }); if (on) r.ids.push(id);
     addLog({ type: 'WORIGHT', who: sess.emp, badge: id, on: on, note: (on ? 'Label printing today given to ' : 'Label printing today taken from ') + wname(id) }); save();
@@ -3403,7 +3549,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '18.2', newV = null, lastTouch = Date.now();
+  var APP_V = '18.3', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');

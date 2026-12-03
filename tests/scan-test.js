@@ -648,7 +648,8 @@ const STEPS = [
   if (process.env.SHOT_DIR) await p7.screenshot({ path: process.env.SHOT_DIR + '/dash.png' });
   await p7.evaluate(() => { location.hash = 'orders'; }); await p7.waitForSelector('.wo-wait');
   expect('Work orders: Labels to print shows the order with 7 owed', /230x140 Brown · 35 nets · 7 owed/.test((await p7.textContent('.wo-wait')).replace(/\s+/g, ' ')));
-  await p7.click('[data-wo-lbl="' + wo7[0].id + '"]'); await p7.waitForSelector('#lblAsk'); await p7.click('[data-lsz="S"]');
+  await p7.click('[data-wo-lbl="' + wo7[0].id + '"]'); await p7.waitForSelector('#print-area .lbl-wo', { state: 'attached' });
+  await p7.waitForTimeout(600); // let the print step and its save finish before the test edits the saved data (no size question to wait on now)
   wo7 = await woOf7();
   expect('Print: 35 labels, the order no longer waits, WOPRINTED is logged', (await p7.$$('#print-area .lbl-wo')).length === 35 && !wo7[0].wait && (await S7()).log[0].type === 'WOPRINTED' && !(await p7.$('.wo-wait')));
   await Promise.all([p7.waitForEvent('load'), p7.evaluate((id) => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); [1, 2].forEach((k) => { s.wo.orders[id].nets[k].step = 5; }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'scan'; location.reload(); }, wo7[0].id)]); // wait for the reload, not the old page
@@ -671,7 +672,8 @@ const STEPS = [
   const S8 = () => p8.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
   const WN = 'DN-210x120-BK';
   await p8.fill('#woSize', '210x120'); await p8.selectOption('#woCol', 'Black'); await p8.fill('#woQty', '2'); await p8.click('#woMakeB');
-  await p8.waitForSelector('#lblAsk'); await p8.click('[data-lsz="S"]');
+  await p8.waitForSelector('#print-area .lbl-wo', { state: 'attached' });
+  expect('work order labels print straight on the Small roll: no size question, page 50.3 x 25.1 mm', !(await p8.$('#lblAsk')) && /size:50.3mm 25.1mm/.test(await p8.textContent('#page-size')));
   const wl = await p8.$$eval('#print-area .lbl-wo', (l) => l.map((e) => ({ net: e.querySelector('.wl-net').textContent, code: e.querySelector('.wl-code').textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path') })));
   expect('work order: 2 labels, one per net: size + colour, barcode, code and date (day first, DDMMYY)', wl.length === 2 && wl[0].net === '210x120 BLACK' && /^WOMQD001-01\/2\d{6}$/.test(wl[0].code) && wl[0].bars && wl[0].code.slice(-6) === (() => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return p(d.getDate()) + p(d.getMonth() + 1) + String(d.getFullYear()).slice(2); })() && (await p8.getAttribute('#print-area', 'class')) === 'lbl-S');
   // one order with many sizes (v14): paste a list, it becomes the lines of ONE order, for an FBA shipment
@@ -681,7 +683,7 @@ const STEPS = [
   await p8.selectOption('#woPur', 'FBA');
   expect('FBA asks for the shipment ID', await p8.isVisible('#woRef'));
   await p8.fill('#woRef', 'FBA15TEST'); await p8.fill('#woNote', 'Test shipment');
-  await p8.click('#woMakeB'); await p8.waitForSelector('#lblAsk'); await p8.click('[data-lsz="S"]');
+  await p8.click('#woMakeB'); await p8.waitForSelector('#print-area .lbl-wo', { state: 'attached' });
   let w8 = await S8();
   expect('the pasted list makes ONE order WOMQD002: 7 nets in 2 sizes, for FBA FBA15TEST', !w8.wo.orders.WOMQD003 && w8.wo.orders.WOMQD002.qty === 7 && w8.wo.orders.WOMQD002.lines.length === 2 && w8.wo.orders.WOMQD002.purpose === 'FBA' && w8.wo.orders.WOMQD002.ref === 'FBA15TEST' && w8.wo.orders.WOMQD002.note === 'Test shipment');
   const wl2 = await p8.$$eval('#print-area .lbl-wo', (l) => l.map((e) => ({ net: e.querySelector('.wl-net').textContent, code: e.querySelector('.wl-code span').textContent })));
@@ -726,8 +728,8 @@ const STEPS = [
   expect('rejected: the order is done (1 on the rack, 1 rejected)', w8.wo.orders.WOMQD001.nets[2].st === 'rejected' && w8.wo.orders.WOMQD001.state === 'done');
   await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woNew');
   await p8.click('[data-wo-f="all"]'); await p8.click('[data-wo-open="WOMQD001"]');
-  await p8.click('[data-wo-rp="2"]'); await p8.waitForSelector('#lblAsk'); await p8.click('[data-lsz="L"]');
-  expect('reprint: a new label -R2 on the large roll', /WOMQD001-02\/2-R2/.test(await p8.textContent('#print-area')) && (await p8.getAttribute('#print-area', 'class')) === 'lbl-L');
+  await p8.click('[data-wo-rp="2"]');
+  expect('reprint: a new label -R2, Small only (no size question)', /WOMQD001-02\/2-R2/.test(await p8.textContent('#print-area')) && (await p8.getAttribute('#print-area', 'class')) === 'lbl-S' && !(await p8.$('#lblAsk')));
   await p8.evaluate(() => { location.hash = 'scan'; }); await p8.waitForSelector('#scanIn');
   expect('the old label stops working', /Old label/.test(await scan8(C2)));
   expect('the new label works', /Rejected/.test(await scan8(C2 + '-R2')));
@@ -902,6 +904,64 @@ const STEPS = [
   expect('a customer order with no net left leaves CW001', w9.wo.orders.CW001.qty === 2 && w9.wo.orders.CW001.custom.subs.length === 2 && /2 customer orders/.test(await p9.textContent('.wo-tbl')));
   expect('CW pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   await p9.close();
+  // ---- labels as PDF on a phone (owner 3 Dec 2026): the phone print screen shows A4, so phones get a PDF at the exact label size ----
+  // served over http (as on GitHub Pages) so the app can read its own print rules
+  const http = require('http'), fs = require('fs'), zlib = require('zlib'), root = path.join(__dirname, '..');
+  const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (!f.startsWith(root)) { r.writeHead(403); r.end(); return; }
+    fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': /\.js$/.test(f) ? 'text/javascript' : /\.css$/.test(f) ? 'text/css' : /\.html$/.test(f) ? 'text/html' : 'application/octet-stream' }); r.end(d); }); });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  const base = 'http://127.0.0.1:' + srv.address().port + '/index.html';
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, acceptDownloads: true });
+  const pp = await phone.newPage();
+  pp.on('pageerror', (e) => errors.push(e.message));
+  await pp.route(/google|googleapis|gstatic/, (r) => r.abort());
+  const ps = JSON.parse(JSON.stringify(cs9));
+  await pp.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.__printed = 0; window.print = () => { window.__printed++; }; }, JSON.stringify(ps));
+  const pdfOf = async (click) => { const [dl] = await Promise.all([pp.waitForEvent('download'), pp.click(click)]); return { name: dl.suggestedFilename(), buf: fs.readFileSync(await dl.path()) }; };
+  const pages = (buf) => { // [{w, h (pt), W, H (dots), bits}] read back from the PDF
+    const t = buf.toString('latin1'), out = [], re = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g; let m;
+    while ((m = re.exec(t))) out.push({ w: +m[1], h: +m[2] });
+    const ir = /\/Width (\d+) \/Height (\d+) \/ImageMask true .*?\/Length (\d+)( \/Filter \/FlateDecode)? >>\nstream\n/g; let i = 0;
+    while ((m = ir.exec(t))) { const st = m.index + m[0].length, raw = buf.subarray(st, st + +m[3]); Object.assign(out[i++], { W: +m[1], H: +m[2], bits: m[4] ? zlib.inflateSync(raw) : raw }); }
+    return out;
+  };
+  const decode = (pg, k) => pp.evaluate(({ W, H, bits, k }) => { // read the barcode at printer resolution (8 dots per mm), like the scanner does
+    const row = Math.ceil(W / 8), w = Math.floor(W / k), h = Math.floor(H / k), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d'), img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const sx = x * k, sy = y * k, on = (bits[sy * row + (sx >> 3)] >> (7 - (sx & 7))) & 1, p = (y * w + x) * 4; img.data[p] = img.data[p + 1] = img.data[p + 2] = on ? 255 : 0; img.data[p + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    const Z = window.ZXing, hints = new Map(); hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.CODE_128]); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const r = new Z.MultiFormatReader(); r.setHints(hints);
+    try { return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText(); } catch (e) { return ''; }
+  }, { W: pg.W, H: pg.H, bits: Array.from(pg.bits), k });
+  await pp.goto(base + '#orders'); await pp.waitForSelector('#woNew'); await pp.waitForFunction(() => !!window.ZXing);
+  await pp.fill('#woSize', '210x120'); await pp.selectOption('#woCol', 'Black'); await pp.fill('#woQty', '3'); await pp.click('#woMakeB');
+  await pp.waitForSelector('#pdfAsk');
+  expect('phone: work order labels offer a PDF at the exact size (Small 50 x 25 mm), no size question', !(await pp.$('#lblAsk')) && /3 labels · Small 50 × 25 mm/.test(await pp.textContent('#pdfAsk h3')));
+  let pdf = await pdfOf('[data-pdf="pdf"]'), pg = pages(pdf.buf);
+  expect('the PDF has 3 pages of 50.3 x 25.1 mm, one label each (' + pdf.name + ')', pg.length === 3 && pg.every((x) => Math.abs(x.w - 142.58) < 0.1 && Math.abs(x.h - 71.15) < 0.1 && x.bits && x.bits.length === Math.ceil(x.W / 8) * x.H) && /\.pdf$/.test(pdf.name));
+  const wid = (await pp.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('armorx-inv-v1')).wo.orders).filter((k) => /^WOMQD/.test(k)).sort().pop()));
+  const codes = []; for (const x of pg) codes.push(await decode(x, 2));
+  expect('each PDF label scans at 203 dpi as its own net (' + codes.join(', ') + ')', codes.length === 3 && codes.every((c, i) => c === wid + '-0' + (i + 1) + '/3'));
+  expect('pure black and white, with black on the label', pg.every((x) => { let blk = 0; for (const b of x.bits) blk += 8 - b.toString(2).split('1').length + 1; return blk > 2000; }));
+  expect('the order counts as printed (no print dialog opened)', (await pp.evaluate(() => window.__printed)) === 0 && !(await pp.$('.wo-wait')));
+  // custom labels: Small, the customer order number + net number scans
+  await pp.click('[data-wo-open="C6128"]'); await pp.click('#woPrAll'); await pp.waitForSelector('#pdfAsk');
+  pdf = await pdfOf('[data-pdf="pdf"]'); pg = pages(pdf.buf);
+  const cc = []; for (const x of pg) cc.push(await decode(x, 2));
+  expect('custom labels as PDF: Small pages, each barcode scans (' + cc.join(', ') + ')', pg.length >= 1 && pg.every((x) => Math.abs(x.w - 142.58) < 0.1) && cc.every((c) => /^\d+$/.test(c)));
+  // shelf labels on the Large roll: 4 x 6 in landscape pages
+  await pp.goto(base + '#print'); await pp.waitForSelector('#pL');
+  await pp.click('#pL'); await pp.click('[data-lsz="L"]'); await pp.waitForSelector('#pdfAsk');
+  pdf = await pdfOf('[data-pdf="pdf"]'); pg = pages(pdf.buf);
+  const lc = await decode(pg[0], 1.5);
+  expect('Large shelf labels as PDF: 30 pages of 152.4 x 101.6 mm (landscape), the first scans as ' + lc, pg.length === 30 && pg.every((x) => x.w === 432 && x.h === 288) && /^A[LR]-C\d-R\d$/.test(lc));
+  await pp.click('#pL'); await pp.click('[data-lsz="S"]'); await pp.waitForSelector('#pdfAsk');
+  await pp.click('[data-pdf="print"]'); await pp.waitForFunction(() => window.__printed === 1);
+  expect('phone: Print from this page still opens the print screen', (await pp.evaluate(() => window.__printed)) === 1 && !(await pp.$('#pdfAsk')));
+  await pp.click('#pH'); await pp.waitForFunction(() => window.__printed === 2);
+  expect('A4 lists print straight, no PDF question', !(await pp.$('#pdfAsk')) && (await pp.evaluate(() => window.__printed)) === 2);
+  await phone.close(); srv.close();
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 
   await browser.close();
