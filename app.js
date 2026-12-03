@@ -2221,7 +2221,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function woCode(o, x) { if (x.code) return x.code; return woBase(o, x.no) + (x.label > 1 ? '-R' + x.label : ''); }
   function woShowCode(o, x) { if (o.purpose !== 'Custom') return woCode(o, x); var sb = cusSubOf(o, x); return (sb.id || o.ref || o.id) + ' · net ' + cusNo(o, x) + '/' + (sb.n0 || o.qty); } // what people read for a net
   function woFind(p) { var o = p && woState().orders[p.order], x = o && o.nets ? o.nets[p.no] : null; return x && woBase(o, p.no) === p.base ? { o: o, x: x } : null; }
-  function woDate(iso) { var d = new Date(iso); return woPad(d.getMonth() + 1, 2) + woPad(d.getDate(), 2) + String(d.getFullYear()).slice(2); } // 112326 = 23 Nov 2026
+  function woDate(iso) { var d = new Date(iso); return woPad(d.getDate(), 2) + woPad(d.getMonth() + 1, 2) + String(d.getFullYear()).slice(2); } // 231126 = 23 Nov 2026 (day first, owner 3 Dec 2026)
   function woWhen(iso) { if (!iso) return ''; var d = new Date(iso); return (isToday(iso) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ') + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
   function woSig(x) { return x.step + '|' + x.st; }
   function woWhere(x, o) { // where the net is, in plain words: "Waiting for Stitch sides · last step by Ramesh, 10:40"
@@ -2342,16 +2342,21 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // a custom net's label, Small 50 x 25 mm only (owner 2 Dec 2026): title, order number + net number, barcode, size with unit and colour,
   // shipment date and velcro roll size (windows). Solid black.
   function cusLabel(o, x) {
-    var c = cusNet(woNetId(o, x)) || {}, cu = cusSubOf(o, x), el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipShort(cu.ship);
+    var c = cusNet(woNetId(o, x)) || {}, cu = cusSubOf(o, x), el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipDigits(cu.ship);
     el.className = 'lbl lbl-cus';
     el.innerHTML = '<div class="cl-top"><span class="cl-title">' + esc(cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + '</span><span class="cl-no">' + cusNo(o, x) + '/' + (cu.n0 || o.qty) + '</span></div>' +
       '<div class="cl-id">' + esc(cu.id || o.ref || '') + '</div><svg class="bc"></svg>' +
       '<div class="cl-size">H ' + esc(c.h) + ' × W ' + esc(c.w) + ' ' + esc(c.unit) + ' · ' + esc(c.col) + '</div>' +
-      '<div class="cl-foot">' + (sd ? '<span>Ship ' + esc(sd) + '</span>' : '') + (c.vel ? '<span>Velcro ' + esc(c.vel) + '</span>' : '') + '</div>';
+      '<div class="cl-foot">' + (sd ? '<span>' + esc(sd) + '</span>' : '') + (c.vel ? '<span>' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as digits, day first (031226), and the velcro roll size without a word (owner 3 Dec 2026)
     barcode(el.querySelector('.bc'), bar, null, '6.5mm');
     return el;
   }
   function cusShipShort(s) { var m = /(\d{1,2})\s+([A-Za-z]{3})/.exec(String(s || '')); return m ? m[1] + ' ' + m[2] : ''; }
+  function cusShipDigits(s) { // "Thu, 3 December, 2026" or 03/12/2026 -> 031226 (day, month, year)
+    s = String(s || ''); var M = 'janfebmaraprmayjunjulaugsepoctnovdec', m = /(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})/.exec(s), d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (m && M.indexOf(m[2].toLowerCase()) >= 0) return woPad(m[1], 2) + woPad(M.indexOf(m[2].toLowerCase()) / 3 + 1, 2) + m[3].slice(2);
+    return d ? woPad(d[1], 2) + woPad(d[2], 2) + d[3].slice(2) : '';
+  }
   function cusPrint(nodes, done) { if (!nodes.length) return; printNow(nodes, 'S'); if (done) done(); } // custom labels: always Small
 
   // ---- the scan station: a WO label shows the net, where it is, and the one next step ----
@@ -3398,7 +3403,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '18.1', newV = null, lastTouch = Date.now();
+  var APP_V = '18.2', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
