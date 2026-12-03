@@ -51,6 +51,8 @@ Read this before changing the app. These are the owner's standing rules. If a ch
 * On paper only `#print-area` may take space: the last `@media print` block in `styles.css` hides every other body child and clears body padding (the phone bottom bar's padding printed one blank label after the last one).
 * Dates on labels (owner 3 Dec 2026): plain digits, day first, DDMMYY (3 Dec 2026 = 031226), on work order and custom labels alike.
 * The print dialog's "Headers and footers" prints the date and web address on the label: tell users to untick it.
+* Work order net labels (door WOMQD and custom CW/C) print Small only, no size question (owner 3 Dec 2026).
+* Labels from a phone (owner 3 Dec 2026): a phone's print screen shows A4 until the printer is chosen, so on a phone (touch screen) every label print offers "Get PDF (exact size)": the app lays the labels out with the print rules and draws them into a PDF it builds itself (`labelsPdf` in `app.js`, no library), one 1-bit black-and-white page per label at the exact page size (Small 50.3 x 25.1 mm, Large 152.4 x 101.6 mm). "Print from this page" still opens the print screen. Lists stay A4. A label change must still scan from the PDF (test reads the barcodes back at 203 dpi).
 
 ## Before every release
 0. Bump the app version (owner 24 Nov 2026: phones update themselves): `APP_V` in `app.js`, `version.json` and the `?v=` tags in `index.html`, all the same. Number = Code.gs version + app update (14.1, 14.2 ...; a new Code.gs version starts at .1 again). Help shows it on every phone.
