@@ -563,9 +563,7 @@ tr.odd td{background:var(--soft-warn)}
 .lbl-cus .cl-no{font-size:8.5pt}
 .lbl-cus .cl-id{text-align:center;font-weight:700;font-size:9.5pt;white-space:nowrap}
 .lbl-cus .cl-size{text-align:center;font-weight:700;font-size:10pt;white-space:nowrap}
-.lbl-cus .cl-foot{display:flex;justify-content:space-between;align-items:baseline;font-family:Arial,Helvetica,sans-serif;font-weight:900;white-space:nowrap;line-height:1}
-.lbl-cus .cl-date{font-size:11pt;letter-spacing:.1pt} /* ship date "3 Dec", big and bold (owner 4 Dec 2026) */
-.lbl-cus .cl-vel{font-size:12pt;letter-spacing:.4pt} /* velcro roll size, big, bold, sharp */
+.lbl-cus .cl-foot{display:flex;justify-content:space-between;font-weight:700;font-size:7pt;white-space:nowrap} /* ship date "3 Dec" + velcro roll size: first-version size, bold (owner 4 Dec 2026) */
 @media print{#print-area .lbl-cus .cl-title{background:#000 !important;color:#fff !important}}
 /* custom size orders card */
 .cus-o{border-top:1px solid var(--line, #ddd);padding:8px 0}

@@ -2493,7 +2493,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     el.innerHTML = '<div class="cl-top"><span class="cl-title">' + esc(cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + '</span><span class="cl-no">' + cusNo(o, x) + '/' + (cu.n0 || o.qty) + '</span></div>' +
       '<div class="cl-id">' + esc(cu.id || o.ref || '') + '</div><svg class="bc"></svg>' +
       '<div class="cl-size">H ' + esc(c.h) + ' × W ' + esc(c.w) + ' ' + esc(c.unit) + ' · ' + esc(c.col) + '</div>' +
-      '<div class="cl-foot">' + (sd ? '<span class="cl-date">' + esc(sd) + '</span>' : '') + (c.vel ? '<span class="cl-vel">' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as day + month (3 Dec) and the velcro roll size, both big and bold, no words (owner 4 Dec 2026)
+      '<div class="cl-foot">' + (sd ? '<span class="cl-date">' + esc(sd) + '</span>' : '') + (c.vel ? '<span class="cl-vel">' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as day + month (3 Dec) and the velcro roll size, both bold at the first-version size, no words (owner 4 Dec 2026)
     barcode(el.querySelector('.bc'), bar, null, '6.5mm');
     return el;
   }
@@ -3548,7 +3548,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '18.4', newV = null, lastTouch = Date.now();
+  var APP_V = '18.5', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
