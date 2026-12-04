@@ -2488,20 +2488,19 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // a custom net's label, Small 50 x 25 mm only (owner 2 Dec 2026): title, order number + net number, barcode, size with unit and colour,
   // shipment date and velcro roll size (windows). Solid black.
   function cusLabel(o, x) {
-    var c = cusNet(woNetId(o, x)) || {}, cu = cusSubOf(o, x), el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipDigits(cu.ship);
+    var c = cusNet(woNetId(o, x)) || {}, cu = cusSubOf(o, x), el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipShort(cu.ship);
     el.className = 'lbl lbl-cus';
     el.innerHTML = '<div class="cl-top"><span class="cl-title">' + esc(cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + '</span><span class="cl-no">' + cusNo(o, x) + '/' + (cu.n0 || o.qty) + '</span></div>' +
       '<div class="cl-id">' + esc(cu.id || o.ref || '') + '</div><svg class="bc"></svg>' +
       '<div class="cl-size">H ' + esc(c.h) + ' × W ' + esc(c.w) + ' ' + esc(c.unit) + ' · ' + esc(c.col) + '</div>' +
-      '<div class="cl-foot">' + (sd ? '<span>' + esc(sd) + '</span>' : '') + (c.vel ? '<span>' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as digits, day first (031226), and the velcro roll size without a word (owner 3 Dec 2026)
+      '<div class="cl-foot">' + (sd ? '<span class="cl-date">' + esc(sd) + '</span>' : '') + (c.vel ? '<span class="cl-vel">' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as day + month (3 Dec) and the velcro roll size, both big and bold, no words (owner 4 Dec 2026)
     barcode(el.querySelector('.bc'), bar, null, '6.5mm');
     return el;
   }
-  function cusShipShort(s) { var m = /(\d{1,2})\s+([A-Za-z]{3})/.exec(String(s || '')); return m ? m[1] + ' ' + m[2] : ''; }
-  function cusShipDigits(s) { // "Thu, 3 December, 2026" or 03/12/2026 -> 031226 (day, month, year)
-    s = String(s || ''); var M = 'janfebmaraprmayjunjulaugsepoctnovdec', m = /(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})/.exec(s), d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
-    if (m && M.indexOf(m[2].toLowerCase()) >= 0) return woPad(m[1], 2) + woPad(M.indexOf(m[2].toLowerCase()) / 3 + 1, 2) + m[3].slice(2);
-    return d ? woPad(d[1], 2) + woPad(d[2], 2) + d[3].slice(2) : '';
+  function cusShipShort(s) { // "Thu, 3 December, 2026" or 03/12/2026 -> "3 Dec"
+    s = String(s || ''); var M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], m = /(\d{1,2})\s+([A-Za-z]{3})/.exec(s), d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    if (m) return +m[1] + ' ' + m[2].charAt(0).toUpperCase() + m[2].slice(1, 3).toLowerCase();
+    return d && M[+d[2] - 1] ? +d[1] + ' ' + M[+d[2] - 1] : '';
   }
   function cusPrint(nodes, done) { if (!nodes.length) return; printNow(nodes, 'S', done); } // work order and custom net labels: always Small 50 x 25, no size question
 
@@ -3549,7 +3548,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '18.3', newV = null, lastTouch = Date.now();
+  var APP_V = '18.4', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
