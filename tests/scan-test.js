@@ -846,7 +846,7 @@ const STEPS = [
   await p9.click('[data-wo-open="C6128"]'); await p9.click('#woPrAll');
   expect('custom labels print straight on the Small roll (no Large)', !(await p9.$('#lblAsk')) && (await p9.getAttribute('#print-area', 'class')) === 'lbl-S');
   const cl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => ({ t: e.textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path'), fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 })));
-  expect('3 custom labels: title, order number, net number, size with unit, colour, ship date, velcro for windows', cl9.length === 3 && /CUSTOM WINDOW NET/.test(cl9[0].t) && /#6128/.test(cl9[0].t) && /1\/3/.test(cl9[0].t) && /H 116 × W 112 CM · GREY/.test(cl9[0].t) && /031226/.test(cl9[0].t) && !/Ship|Velcro/.test(cl9[0].t) && /4690/.test(cl9[0].t) && cl9.every((x) => x.bars));
+  expect('3 custom labels: title, order number, net number, size with unit, colour, ship date, velcro for windows', cl9.length === 3 && /CUSTOM WINDOW NET/.test(cl9[0].t) && /#6128/.test(cl9[0].t) && /1\/3/.test(cl9[0].t) && /H 116 × W 112 CM · GREY/.test(cl9[0].t) && /3 Dec/.test(cl9[0].t) && !/031226/.test(cl9[0].t) && !/Ship|Velcro/.test(cl9[0].t) && /4690/.test(cl9[0].t) && cl9.every((x) => x.bars));
   expect('a Royal door label says ROYAL DOOR NET and has no velcro', /ROYAL DOOR NET/.test(cl9[2].t) && !/4690|Velcro/.test(cl9[2].t));
   expect('everything fits on the 50 x 25 mm label', cl9.every((x) => x.fits));
   await p9.click('[data-wo-open="C40319704324673143"]'); await p9.click('#woPrAll');
@@ -878,7 +878,7 @@ const STEPS = [
   expect('CW001 nets show their customer order and net number', cwRows.join('|') === '#6200 · net 1/2|#6200 · net 2/2|#6201 · net 1/1|403-1111111-2222222 · net 1/1');
   await p9.click('#woPrAll');
   const cw9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
-  expect('CW001 prints 4 labels, each with its own order number and net number (a replacement says R1)', cw9.length === 4 && /#6200/.test(cw9[0]) && /1\/2/.test(cw9[0]) && /#6201/.test(cw9[2]) && /ROYAL DOOR NET/.test(cw9[2]) && /R1/.test(cw9[3]) && /1\/1/.test(cw9[3]) && /041226/.test(cw9[3]));
+  expect('CW001 prints 4 labels, each with its own order number and net number (a replacement says R1)', cw9.length === 4 && /#6200/.test(cw9[0]) && /1\/2/.test(cw9[0]) && /#6201/.test(cw9[2]) && /ROYAL DOOR NET/.test(cw9[2]) && /R1/.test(cw9[3]) && /1\/1/.test(cw9[3]) && /4 Dec/.test(cw9[3]));
   // the blank label at the end (pilot 2 Dec 2026: 12 labels gave 13): on paper only the labels take space
   await p9.emulateMedia({ media: 'print' });
   const pr9 = await p9.evaluate(() => ({ pad: getComputedStyle(document.body).paddingBottom, bnav: document.body.classList.contains('has-bnav'), other: [...document.body.children].filter((e) => e.id !== 'print-area' && getComputedStyle(e).display !== 'none').map((e) => e.tagName + '#' + e.id), h: document.body.scrollHeight, lbl: document.querySelector('#print-area').scrollHeight }));
