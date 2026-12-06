@@ -72,7 +72,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 19 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 20 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -130,7 +130,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 19', state().v === 19);
+expect('doGet says version 20', state().v === 20);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -375,7 +375,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 19 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 20 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -652,6 +652,54 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(T.token, [{ id: 'cun3', type: 'WONETDEL', order: 'CW001', codes: ['9001001', '9002001', '9002002'], reason: 'test', t: at(116) }]);
   expect('v18: every net taken out: the work order is gone', !r.refused.length && !cord('CW001'));
   expect('v17: an unknown number is not a work order net', as(WK, [{ id: 'cux', type: 'WOSTEP', code: '1234567', act: 'RECV', from: [0, 'wait'], t: at(116) }]).refused.length === 1);
+  // ---- version 20: the customer changes an order after it was sent (Change in the Production column), left-over nets ----
+  web.data.push(['05/12/2026', 'Sat, 5 December, 2026', 'Order Received Paid', '#9100', 'Secret Customer', '', 'Window', '100', '80', 'CM', 'BLACK', '1', '2', '3000', '', 'Ready']);
+  const r9100 = web.data.length; // sheet row number of #9100
+  web.data.push(['', '', '', '', '', '', 'Window', '60', '50', 'CM', 'BLACK', '1', '', '2500', '', 'Ready']);
+  cl = cusGet(T.token);
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-9100', pick: [pk('#9100')] });
+  const CWC = r.orders[0].id;
+  expect('v20: #9100 sent: 2 nets 9100001 and 9100002', r.ok && !!netRow('9100001') && !!netRow('9100002'));
+  as(WK, [{ id: 'ch-r1', type: 'WOSTEP', code: '9100001', act: 'RECV', from: [0, 'wait'], t: at(118) }]);
+  web.data[r9100 - 1][7] = '104'; // the customer changed the height of net 1; Production still says Ready
+  cl = cusGet(T.token);
+  expect('v20: the sheet changed but Production does not say Change: flagged, cannot be done', cOf('#9100') && cOf('#9100').change && /does not say Change/.test(cOf('#9100').problems.join()) && cOf('#9100').change.changed.length === 1);
+  web.data[r9100 - 1][15] = 'Change';
+  cl = cusGet(T.token);
+  const chg = cOf('#9100');
+  expect('v20: Production says Change and the app sees it: net 1 was 100x80, now 104x80', chg && !chg.problems.length && chg.change.changed.length === 1 && chg.change.changed[0].no === 1 && /100x80/.test(chg.change.changed[0].was) && /104x80/.test(chg.change.changed[0].now) && chg.change.ch === 1);
+  r = call({ action: 'cuschange', t: WK, tab: chg.tab, row: chg.row, id: chg.id });
+  expect('v20: a worker cannot make new labels', !r.ok);
+  r = call({ action: 'cuschange', t: T.token, tab: chg.tab, row: chg.row, id: chg.id });
+  expect('v20: Make new labels: net 1 gets a new barcode 9100003 (never used before), keeps its step, CH1, net number 1', r.ok && r.ch === 1 && r.codes.join() === '9100003' && !netRow('9100001') && netRow('9100003')[5] === 'recv' && /104x80/.test(netRow('9100003')[3]) && r.order.custom.subs.find((x) => x.id === '#9100').chs['9100003'] === 1 && r.order.custom.subs.find((x) => x.id === '#9100').nos['9100003'] === 1);
+  expect('v20: the order sheet says Changed · CH1', /^Changed · CH1 · 1 new label/.test(web.data[r9100 - 1][appCol]));
+  r = as(WK, [{ id: 'ch-old', type: 'WOSTEP', code: '9100001', act: 'DONE', from: [0, 'recv'], t: at(119) }]);
+  expect('v20: the old label stops working and says which label to use', r.refused.length === 1 && /old label.*CH1.*9100003/.test(r.refused[0].why));
+  r = as(WK, [{ id: 'ch-new', type: 'WOSTEP', code: '9100003', act: 'DONE', from: [0, 'recv'], t: at(119) }]);
+  expect('v20: the CH1 label works from the same step', !r.refused.length && netRow('9100003')[4] === 1);
+  cl = cusGet(T.token);
+  expect('v20: done once: the change is not listed again', !cOf('#9100'));
+  web.data[r9100 - 1][1] = 'Mon, 7 December, 2026';
+  cl = cusGet(T.token);
+  r = call({ action: 'cuschange', t: T.token, tab: cOf('#9100').tab, row: cOf('#9100').row, id: '#9100' });
+  expect('v20: a new ship date: CH2 and a new label for every net of that order', r.ok && r.ch === 2 && r.codes.length === 2 && r.codes.indexOf('9100004') >= 0 && r.codes.indexOf('9100005') >= 0 && !netRow('9100003') && /7 December/.test(r.order.custom.subs.find((x) => x.id === '#9100').ship));
+  r = as(WK, [{ id: 'ch-old2', type: 'WOSTEP', code: '9100001', act: 'RECV', t: at(120) }]);
+  expect('v20: the first label points to the newest one', r.refused.length === 1 && /CH2/.test(r.refused[0].why));
+  // left-over nets: kept with where they sit, then used for a new order that fits
+  const LON = 'CU-W-100x80-CM-BLACK-3000-C';
+  r = as(WK, [{ id: 'lo-w', type: 'WOLEFT', act: 'keep', net: LON, from: '#9100', code: '9100001', place: 'AL-C1-R1', t: at(121) }]);
+  expect('v20: a worker cannot keep a left-over', r.refused.length === 1);
+  r = as(T.token, [{ id: 'lo-1', type: 'WOLEFT', act: 'keep', net: LON, from: '#9100', code: '9100001', place: 'al-c1-r1', t: at(121) }, { id: 'lo-1', type: 'WOLEFT', act: 'keep', net: LON, from: '#9100', t: at(121) }]);
+  expect('v20: manager keeps the old net as a left-over LO001 at AL-C1-R1 (sent twice: kept once)', !r.refused.length && sheets['Left-overs'].data.length === 2 && sheets['Left-overs'].data[1][0] === 'LO001' && sheets['Left-overs'].data[1][6] === 'AL-C1-R1' && get(T.token).wo.left.length === 1);
+  r = as(T.token, [{ id: 'lo-2', type: 'WOLEFT', act: 'scrap', net: 'CU-D-210x95-CM-BLACK-0-C', from: '#9001', t: at(121) }]);
+  expect('v20: a left-over can be scrapped (counted, not offered)', !r.refused.length && sheets['Left-overs'].data[2][7] === 'scrap' && get(T.token).wo.left.length === 1);
+  web.data.push(['05/12/2026', 'Sun, 6 December, 2026', 'Order Received Paid', '#9101', 'Secret Customer', '', 'Window', '98', '78', 'CM', 'BLACK', '1', '1', '3000', '', 'Ready']);
+  web.data.push(['05/12/2026', 'Sun, 6 December, 2026', 'Order Received Paid', '#9102', 'Secret Customer', '', 'Window', '90', '78', 'CM', 'BLACK', '1', '1', '3000', '', 'Ready']);
+  cl = cusGet(T.token);
+  expect('v20: a left-over up to 2 inches bigger is offered (trim), a smaller order is not offered it twice', cOf('#9101').left.length === 1 && cOf('#9101').left[0].lo === 'LO001' && !cOf('#9101').left[0].exact && cOf('#9101').left[0].place === 'AL-C1-R1' && cOf('#9102').left.length === 0);
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-9101', pick: [Object.assign(pk('#9101'), { lo: ['LO001'] })] });
+  expect('v20: used for #9101: that net starts at Cutting to trim, the left-over is used', r.ok && /Left-over LO001.*trim/.test(netRow('9101001')[17]) && sheets['Left-overs'].data[1][7] === 'used' && sheets['Left-overs'].data[1][10] === '9101001' && get(T.token).wo.left.length === 0);
+  expect('v20: exactly the size: straight to Ready to ship', (() => { const f = ctx.loFits_(LON, LON); return f === 2; })());
   // a version 17 pilot order (one customer order per work order) still scans and tracks
   const W17 = sheets['Work orders'];
   W17.data.push(['C5555', 'CU-W-50x40-CM-WHITE-3000-C', '', 1, new Date(), 'T', '', 'open', '', 0, 0, '', 'old', 'Custom', '#5555', 'CU-W-50x40-CM-WHITE-3000-C:1', 0, 0, '', 0, JSON.stringify({ src: WEB, id: '#5555', key: '5555', off: 0, rep: 0, ship: '', rows: [99], st: '' })]);
