@@ -1065,9 +1065,11 @@ const STEPS = [
       if (!(await lp.isVisible('#woNew'))) await lp.click('[data-wo-tab="new"]');
       await lp.click('.wo-paste summary'); await lp.fill('#woPaste', l); await lp.click('#woCheck'); await lp.selectOption('#woPur', pur);
       if (pur !== 'Rack') await lp.fill('#woRef', 'FBA15LONGSHIPMENTID');
-      await lp.fill('#woNote', 'A long comment for the whole order so the column has to wrap'); await lp.click('#woMakeB'); await lp.waitForTimeout(150);
+      await lp.fill('#woNote', 'A long comment for the whole order so the column has to wrap'); await lp.click('#woMakeB');
+      await lp.waitForSelector('#woDetail:not([hidden])'); // made: the list shows with the new order open
     }
-    await lp.evaluate(() => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); Object.values(s.wo.orders.WOMQD001.nets).forEach((n, k) => { if (n) { n.step = k % 6; n.st = k % 2 ? 'recv' : 'wait'; } }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'dashboard'; location.reload(); });
+    await lp.waitForTimeout(300); // the last order's print step has saved
+    await Promise.all([lp.waitForEvent('load'), lp.evaluate(() => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); Object.values(s.wo.orders.WOMQD001.nets).forEach((n, k) => { if (n) { n.step = k % 6; n.st = k % 2 ? 'recv' : 'wait'; } }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'dashboard'; location.reload(); })]); // wait for the reload, not the old page
     await lp.waitForSelector('#app h2');
     const fit = () => lp.evaluate(() => ({ doc: document.documentElement.scrollWidth, top: document.querySelector('header.top').offsetHeight,
       wide: [...document.querySelectorAll('#app *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 4 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && getComputedStyle(e).overflowX !== 'visible').map((e) => (e.id || e.className || e.tagName) + ' ' + e.clientWidth + '/' + e.scrollWidth) }));
@@ -1078,9 +1080,10 @@ const STEPS = [
       if (m.doc > LW || m.wide.length || m.top > 70) bad.push(pg + ' (page ' + m.doc + ' px, top bar ' + m.top + ' px' + (m.wide.length ? ', ' + m.wide.join(', ') : '') + ')');
     }
     expect(LW + 'x' + LH + ': every manager page fits the screen: no sideways scrolling, top bar in one row' + (bad.length ? ': ' + bad.join('; ') : ''), !bad.length);
-    await lp.evaluate(() => { location.hash = 'orders'; }); await lp.waitForSelector('.wo-tw');
+    await lp.evaluate(() => { location.hash = 'orders'; }); await lp.waitForTimeout(300);
+    await lp.waitForSelector('.wo-tw');
     const ord = await lp.evaluate((W) => ({ list: Math.round(document.querySelector('.wo-tw').getBoundingClientRect().top), act: [...document.querySelectorAll('[data-wo-print]')].every((b) => b.getBoundingClientRect().right <= W) }), LW);
-    expect(LW + ': Work orders opens on the Orders list (on the first screen) and every Print labels button is on screen', ord.list < LH && ord.act && (await lp.$$('[data-wo-print]')).length === 3);
+    expect(LW + ': Work orders opens on the Orders list (on the first screen) and every Print labels button is on screen', (await lp.isVisible('.wo-tw')) && ord.list < LH && ord.act && (await lp.$$('[data-wo-print]')).length === 3);
     await lp.click('.wo-idl[data-wo-open="WOMQD001"]'); await lp.waitForTimeout(700);
     const det = await lp.evaluate(() => { const b = document.getElementById('woPrAll').getBoundingClientRect(), t = document.querySelector('header.top').offsetHeight; return { top: b.top, bottom: b.bottom, t }; });
     expect(LW + ': an opened order shows Print all labels below the top bar, and folds its 51 nets', det.top >= det.t && det.bottom <= LH && !!(await lp.$('#woAll')) && !(await lp.$('.wo-nets')));

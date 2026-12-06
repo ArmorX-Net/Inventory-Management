@@ -485,8 +485,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     app.querySelectorAll('[data-make]').forEach(function (b) { b.onclick = function () { // owner 2 Dec 2026: a new work order for that net (was the old batch page)
       var n = BY_ID[b.dataset.make], q = b.dataset.qty;
       afterRoute = { k: 'orders', f: function () { var sz = document.getElementById('woSize'), c = document.getElementById('woCol'), qq = document.getElementById('woQty'); if (!sz) return; sz.value = n.size; c.value = n.color; qq.value = q; qq.focus(); if (qq.scrollIntoView) qq.scrollIntoView({ block: 'center' }); } };
-      woView.tab = 'new'; location.hash = '#orders'; }; });
-    var dn = document.getElementById('dNewWo'); if (dn) dn.onclick = function () { woView.tab = 'new'; }; // opens the New work order form
+      woView.tab = 'new'; woView.keep = true; location.hash = '#orders'; }; });
+    var dn = document.getElementById('dNewWo'); if (dn) dn.onclick = function () { woView.tab = 'new'; woView.keep = true; }; // opens the New work order form
     app.querySelectorAll('[data-wo]').forEach(function (d) { d.onclick = function () { showBatch(d.dataset.wo); }; });
   }
   function pickCard() { // today's pick lists for the manager: the open ones, how far each is, and who said picking is done
@@ -3184,7 +3184,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       '<h3>On the rack by size</h3><div class="small">' + (Object.keys(bySize).sort().map(function (s) { return esc(s) + ': <b>' + bySize[s] + '</b>'; }).join(' · ') || 'Nothing yet.') + '</div>' +
       '<div class="small muted">From open orders and orders finished in the last 30 days.</div></div></div>');
     app.querySelectorAll('[data-pr]').forEach(function (b) { b.onclick = function () { var v = b.dataset.pr.split('|'); prodView.from = +v[0]; prodView.to = +v[1]; viewProduction(); }; });
-    app.querySelectorAll('[data-pr-o]').forEach(function (a) { a.onclick = function () { woView.open = a.dataset.prO; woView.filter = 'open'; woView.tab = 'list'; }; });
+    app.querySelectorAll('[data-pr-o]').forEach(function (a) { a.onclick = function () { woView.open = a.dataset.prO; woView.filter = 'open'; woView.tab = 'list'; woView.keep = true; }; });
     document.getElementById('prDl').onclick = function () {
       var m = document.getElementById('prMonth').value, msg = document.getElementById('prMsg');
       if (!/^\d{4}-\d{2}$/.test(m)) { msg.textContent = 'Pick a month.'; return; }
@@ -3777,6 +3777,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     document.getElementById('tSo').onclick = function () { p.hidden = true; signOut(); };
     document.body.classList.toggle('top-more', more.length > 0); // the Sign out button moves into More
   }
+  var lastPage = '';
   var afterRoute = null; // something to do once the next page is drawn (Refill list → Fill opens IN on the Scan station)
   function route() {
     document.removeEventListener('click', refocus); document.body.classList.remove('pop-on');
@@ -3786,6 +3787,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!VIEWS[k] || !can(NEED[k] || 'Worker') || (k === 'orders' && !canOrders())) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + k); });
     paintTopMore(k);
+    if (k === 'orders' && lastPage !== 'orders' && !woView.keep) woView.tab = ''; // coming back to Work orders: the Orders list again
+    woView.keep = false; lastPage = k;
     VIEWS[k]();
     if (afterRoute && afterRoute.k === k) { var ar = afterRoute.f; afterRoute = null; ar(); }
     var cb = app.querySelector('.chkBtn'); if (cb) cb.onclick = function (e) { e.stopPropagation(); openCheck(); }; // Check: Scan station, Rack map, Dashboard
