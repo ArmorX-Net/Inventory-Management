@@ -2519,7 +2519,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var p = woParse(code);
     if (!p) { fb('<b>' + esc(code) + '</b> is not a work order label.', 'bad'); return; }
     var f = woFind(p);
-    if (!f && p.cus && !p.order && cusOldOf(code)) { var ol = cusOldOf(code); fb('<b>Changed.</b> ' + esc(code) + ' is an old label: the customer changed this net. Use the <b>CH' + ol.ch + '</b> label (' + esc(ol.code) + ').', 'bad'); return; }
+    if (!f && p.cus && !p.order && cusOldOf(code)) { var ol = cusOldOf(code); fb('<b>Changed.</b> ' + esc(code) + ' is an old label: the customer changed this net. Use the <b>CH' + ol.ch + '</b> label (' + esc(ol.code) + '). ' + tipBtn('CUSOLD'), 'bad'); return; }
     if (!f && p.cus && !p.order) { fb('<b>' + esc(code) + '</b> is not a net on this phone. A custom size label? Wait a few seconds and scan it again.', 'bad'); if (sheetOn()) pull(); return; }
     if (!f) { fb('Work order net <b>' + esc(p.base) + '</b> is not on this phone yet. Wait a few seconds and scan it again. Still the same? Its work order may have been deleted: give the net to the manager.', 'bad'); if (sheetOn()) pull(); return; }
     if (p.label < f.x.label) { fb('<b>Old label.</b> ' + esc(code) + ' was printed again, so it no longer works. Use the new label: <b>' + esc(woCode(f.o, f.x)) + '</b>.', 'bad'); return; }
@@ -2664,7 +2664,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function cusCardHtml() {
     if (!sheetOn() || !cusOn() || !canOrders()) return '';
     return '<div class="card cus-card" id="cusCard"><div class="row" style="justify-content:space-between;align-items:center"><h3>Custom size orders</h3><button type="button" class="btn" id="cusLoad">Check the order sheet</button></div>' +
-      '<div class="small muted">Orders marked <b>Ready</b> (or <b>Change</b> when the customer changed a sent order) in the Production column of the order sheet. Tick them and send them to production' + (cwOn() ? ' together as one custom work order (CW001, CW002 …)' : '') + ': one label per net.</div><div id="cusBox"></div></div>';
+      '<div class="small muted">Orders marked <b>Ready</b> (or <b>Change</b> when the customer changed a sent order) in the Production column of the order sheet. Tick them and send them to production' + (cwOn() ? ' together as one custom work order (CW001, CW002 …)' : '') + ': one label per net.</div>' +
+      (chgOn() ? '<div class="small cus-how">Customer changed size, colour or date: write <b>Change</b> ' + tipBtn('CUSCHANGE') + ' · A net to make again: write <b>Replacement</b> ' + tipBtn('CUSREPL') + '</div>' : '') + '<div id="cusBox"></div></div>';
   }
   function cusLoad() {
     cusView.busy = true; cusView.msg = 'Reading the order sheet…'; cusPaint();
@@ -2689,7 +2690,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         var k = cusPickKey(o), p = o.problems.length;
         if (o.change) return cusChangeHtml(o, k);
         return '<div class="cus-o' + (p ? ' cus-bad' : '') + '"><label class="cus-h">' + (p ? '<span class="pill p-bad">Fix</span>' : '<input type="checkbox" data-cus-tick="' + esc(k) + '"' + (cusView.tick[k] ? ' checked' : '') + '>') +
-          ' <b>' + esc(o.id) + '</b>' + (o.rep ? ' <span class="pill p-warn">Replacement R' + o.rep + '</span>' : '') + ' <span class="small">· ship ' + esc(cusShipShort(o.ship) || o.ship || '?') + ' · ' + o.total + ' net' + (o.total > 1 ? 's' : '') + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></label>' +
+          ' <b>' + esc(o.id) + '</b>' + (o.rep ? ' <span class="pill p-warn">Replacement R' + o.rep + '</span> ' + tipBtn('CUSREPL') : '') + ' <span class="small">· ship ' + esc(cusShipShort(o.ship) || o.ship || '?') + ' · ' + o.total + ' net' + (o.total > 1 ? 's' : '') + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></label>' +
           '<div class="small cus-l">' + o.lines.map(function (l) { return esc(cusLineText(l)); }).join('<br>') + '</div>' +
           (p ? '<div class="small cus-p">' + o.problems.map(function (x) { return '• ' + esc(x); }).join('<br>') + '</div>' : '') + cusLeftHtml(o, k) + '</div>';
       }).join('');
@@ -2730,7 +2731,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   function cusChangeHtml(o, k) {
     var c = o.change, p = o.problems.length, n = (c.changed || []).length + (c.added || []).length;
-    return '<div class="cus-o' + (p ? ' cus-bad' : ' cus-chg') + '"><div class="cus-h">' + (p ? '<span class="pill p-bad">Fix</span>' : '<span class="pill p-warn">Change CH' + c.ch + '</span>') + ' <b>' + esc(o.id) + '</b> <span class="small">· in ' + esc(c.cw) + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></div>' +
+    return '<div class="cus-o' + (p ? ' cus-bad' : ' cus-chg') + '"><div class="cus-h">' + (p ? '<span class="pill p-bad">Fix</span>' : '<span class="pill p-warn">Change CH' + c.ch + '</span> ' + tipBtn('CUSCHANGE')) + ' <b>' + esc(o.id) + '</b> <span class="small">· in ' + esc(c.cw) + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></div>' +
       '<div class="small cus-l">' + (c.changed || []).map(function (x) { return 'Net ' + x.no + ': ' + esc(cusName(x.was)) + ' → <b>' + esc(cusName(x.now)) + '</b>'; }).concat((c.added || []).map(function (id) { return 'New net: <b>' + esc(cusName(id)) + '</b>'; }))
         .concat(c.ship ? ['Ship date: ' + esc(cusShipShort(c.ship.was) || c.ship.was) + ' → <b>' + esc(cusShipShort(c.ship.now) || c.ship.now) + '</b> (new labels for every net)'] : []).join('<br>') + '</div>' +
       (p ? '<div class="small cus-p">' + o.problems.map(function (x) { return '• ' + esc(x); }).join('<br>') + '</div>' : '<button type="button" class="btn primary" data-cus-chg="' + esc(k) + '">Make new labels</button>') + '</div>';
@@ -3654,7 +3655,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '20.1', newV = null, lastTouch = Date.now();
+  var APP_V = '20.2', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');

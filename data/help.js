@@ -269,6 +269,18 @@ window.HELP_SHEET = [
 // The small "i" next to an action (owner 22 Nov 2026): three short lines for the floor. a = what it does, b = what you type, c = what changes.
 // Keep these short; when a screen's words change, change them here too.
 window.HELP_TIPS = {
+  CUSCHANGE: { h: 'Change', more: 'The customer changed a custom order that is already in production.', lines: [
+    ['When', 'The customer changed the size, colour or ship date of an order already sent.'],
+    ['What you do', 'Fix the row in the order sheet, write <b>Change</b> in Production. Here: <b>Make new labels</b>, stick on the <b>CH1</b> label.'],
+    ['What changes', 'Same order, same net number. The old label stops working. Net already cut? Trim it, or start again.']] },
+  CUSREPL: { h: 'Replacement', more: 'The customer changed a custom order that is already in production.', lines: [
+    ['When', 'A net must be made again (damaged, lost, sent wrong). Not for a size or colour change.'],
+    ['What you do', 'Write <b>Replacement</b> in the seller note and Ready in Production, then send it.'],
+    ['What changes', 'An extra net with an <b>R1</b> label. The first net and its label stay.']] },
+  CUSOLD: { h: 'Old label', more: 'The customer changed a custom order that is already in production.', lines: [
+    ['Why', 'The customer changed this net, so it has a new <b>CH</b> label.'],
+    ['What you do', 'Take this label off. Use the CH label the app shows.'],
+    ['Not sure', 'Give the net to the manager.']] },
   WORECV: { h: 'Received', more: 'How do I scan a net at my step?', lines: [
     ['When', 'The net has come to you and you start your step on it.'],
     ['What you do', 'Scan the label, tap <b>Received</b>. When you finish, scan it again and tap <b>Done</b>.'],
