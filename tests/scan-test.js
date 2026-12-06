@@ -533,7 +533,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 18\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 19\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -903,6 +903,22 @@ const STEPS = [
   w9 = await S9();
   expect('a customer order with no net left leaves CW001', w9.wo.orders.CW001.qty === 2 && w9.wo.orders.CW001.custom.subs.length === 2 && /2 customer orders/.test(await p9.textContent('.wo-tbl')));
   expect('CW pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  // team 6 Dec 2026: the date and the roll size were cut off at the label edges: on paper they sit at least 2 mm in from the sides
+  await p9.click('.wo-idl[data-wo-open="CW001"]'); await p9.click('#woPrAll');
+  await p9.emulateMedia({ media: 'print' });
+  const edge9 = await p9.evaluate(() => { const mm = 96 / 25.4; return [...document.querySelectorAll('#print-area .lbl-cus')].map((l) => { const b = l.getBoundingClientRect(); return [...l.querySelectorAll('.cl-date,.cl-vel')].map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.left - b.left, b.right - r.right, b.bottom - r.bottom) / mm; }); }).flat(); });
+  await p9.emulateMedia({ media: 'screen' });
+  expect('custom labels: date and roll size at least 2 mm in from the label edges', edge9.length >= 2 && edge9.every((d) => d >= 2));
+  // team 6 Dec 2026: the order number opens the order; Mark complete (manager) closes the nets left, stock unchanged
+  const st9 = JSON.stringify((await S9()).stock);
+  await p9.click('.wo-idl[data-wo-open="CW001"]');
+  expect('tap the order number: the order opens', /CW001/.test(await p9.textContent('#woDetail h3')));
+  await p9.click('#woDone1');
+  expect('Mark complete asks why and says stock does not change', /Stock does not change/.test(await p9.textContent('#woFix')));
+  await p9.click('#woFix [data-sr="Made without scanning"]'); await p9.click('#woFix [data-sa="go"]');
+  w9 = await S9();
+  expect('order marked complete: the nets left are completed by hand, the order is done, stock unchanged, sent to the sheet', w9.wo.orders.CW001.state === 'done' && Object.values(w9.wo.orders.CW001.nets).filter((x) => x.st === 'closed').length >= 1 &&
+    Object.values(w9.wo.orders.CW001.nets).every((x) => x.st !== 'wait' && x.st !== 'recv') && JSON.stringify(w9.stock) === st9 && w9.log.some((e) => e.type === 'WOCLOSE' && e.order === 'CW001' && e.reason === 'Made without scanning'));
   await p9.close();
   // ---- labels as PDF on a phone (owner 3 Dec 2026): the phone print screen shows A4, so phones get a PDF at the exact label size ----
   // served over http (as on GitHub Pages) so the app can read its own print rules
