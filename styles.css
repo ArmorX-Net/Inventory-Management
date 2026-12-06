@@ -266,6 +266,7 @@ details.pv[open]>summary{margin-bottom:8px}
 .pa-hint{color:#fff;font-size:1.05rem}
 .pa-have{color:#cfd6db;font-size:1rem}
 .act.pa-add{font-size:1.3rem;min-height:56px}
+.wo-idl{padding:0;font-weight:700}.wo-idl code{text-decoration:underline}.wo-cids .linkbtn{padding:0 4px 0 0}
 .linkbtn{font:inherit;background:none;border:none;color:var(--tag);text-decoration:underline;cursor:pointer;padding:0 4px}
 @media (max-width:600px){.pa-loc{font-size:2.6rem}}
 
@@ -563,7 +564,7 @@ tr.odd td{background:var(--soft-warn)}
 .lbl-cus .cl-no{font-size:8.5pt}
 .lbl-cus .cl-id{text-align:center;font-weight:700;font-size:9.5pt;white-space:nowrap}
 .lbl-cus .cl-size{text-align:center;font-weight:700;font-size:10pt;white-space:nowrap}
-.lbl-cus .cl-foot{display:flex;justify-content:space-between;font-weight:700;font-size:7pt;white-space:nowrap} /* ship date "3 Dec" + velcro roll size: first-version size, bold (owner 4 Dec 2026) */
+.lbl-cus .cl-foot{display:flex;justify-content:space-between;font-weight:700;font-size:7pt;white-space:nowrap;padding:0 2.5mm .3mm} /* ship date "3 Dec" + velcro roll size: first-version size, bold (owner 4 Dec 2026); kept 2.5 mm in from the sides so the printer never cuts them (team 6 Dec 2026) */
 @media print{#print-area .lbl-cus .cl-title{background:#000 !important;color:#fff !important}}
 /* custom size orders card */
 .cus-o{border-top:1px solid var(--line, #ddd);padding:8px 0}

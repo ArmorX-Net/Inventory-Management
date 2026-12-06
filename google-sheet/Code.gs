@@ -59,7 +59,10 @@
 // Version 18 (2 Dec 2026, pilot feedback): everything sent together is ONE custom work order CW001, CW002 ... (doors and windows
 //   counted inside); each net keeps its barcode (order number + net number). A manager takes single nets out of it (WONETDEL, reason;
 //   a customer order with no net left can be sent again). Version 17 pilot orders (C6128 ...) keep working.
-var VERSION = 18;
+// Version 19 (6 Dec 2026, team feedback): a manager marks a work order complete when its nets were made and put into stock by
+//   hand without scanning (WOCLOSE, reason needed). The nets still in production are closed ("completed by hand"); stock does not
+//   change. A closed net can be put back at a step with Change (WOSET).
+var VERSION = 19;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -69,7 +72,7 @@ var LOCK_MIN = 15;          // first lock; doubles with every further lock, up t
 var LEVELS = ['Worker', 'Manager', 'Admin', 'Owner']; // Owner = the business owner: everything an admin can do, plus reset
 // Scan types that need more than Worker level. Everything else (production steps, rack-in, IN, OUT, pick, refill,
 // empty, swap, returns, undo of your own scan) is open to every signed-in worker.
-var NEEDS = { WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
+var NEEDS = { WOCLOSE: 'Manager', WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
 
 var STAGES = ['Label printed', 'Cutting', 'Stitching · base', 'Stitching · sides', 'Final finishing', 'Packing', 'On rack'];
 var TABS = {
@@ -824,7 +827,7 @@ function rightsSet_(id, on) {
   var ids = rights_().filter(function (x) { return x !== id; }); if (on) ids.push(id);
   PropertiesService.getScriptProperties().setProperty('LABEL_RIGHTS', JSON.stringify({ day: day_(new Date()), ids: ids }));
 }
-// net row: 0 Code, 1 Order, 2 No, 3 Net ID, 4 Step, 5 Status (wait / recv / rejected / racked / ready / shipped), 6 Last by, 7 Last at,
+// net row: 0 Code, 1 Order, 2 No, 3 Net ID, 4 Step, 5 Status (wait / recv / rejected / racked / ready / shipped / closed = completed by hand), 6 Last by, 7 Last at,
 //   8 Box, 9 Label, 10 Received at, 11 Reworks, 12-16 who did Cutting ... Packing, 17 Note (why rejected or sent back),
 //   18 Dest (Rack, Top, FBA, Bulk, Hold: where it went after Packing), 19 Ref (FBA shipment ID or buyer)
 function woState_(r) { return [Number(r[4]) || 0, String(r[5] || 'wait')]; }
@@ -834,6 +837,7 @@ function woSay_(r) { // where the net is, in plain words
   if (st === 'ready') return 'ready for ' + woDestWord_(r[18], r[19]) + ', not in stock';
   if (st === 'shipped') return 'already shipped (' + woDestWord_(r[18], r[19]) + ')';
   if (st === 'rejected') return 'rejected' + (r[17] ? ' (' + r[17] + ')' : '');
+  if (st === 'closed') return 'completed by hand (order marked complete)';
   if (st === 'recv') return 'already received at ' + WO_STEPS[s] + (who ? ' by ' + who : '');
   return 'waiting for ' + (s === WO_RACK ? 'Rack-in' : WO_STEPS[s]) + (who && s ? ' (last step by ' + who + ')' : '');
 }
@@ -870,9 +874,9 @@ function woSet_(i, row) { WO_.r[i] = row; WO_.dirty[i] = 1; }
 function woOrderUpdate_(order, t) { woLoad_().oupd[order] = t; } // counted once, when the changes are written
 function woOrderCount_(order, t) { // racked / rejected / ready / shipped counts; the order is done when no net is left in production
   var W = WO_, oi = W.oidx[order]; if (oi == null) return;
-  var o = W.o[oi], racked = 0, rej = 0, ready = 0, ship = 0, all = (W.byOrder[order] || []).length;
-  (W.byOrder[order] || []).forEach(function (i) { var st = String(W.r[i][5]); if (st === 'racked') racked++; else if (st === 'rejected') rej++; else if (st === 'ready') ready++; else if (st === 'shipped') ship++; });
-  var done = all > 0 && racked + rej + ready + ship === all;
+  var o = W.o[oi], racked = 0, rej = 0, ready = 0, ship = 0, closed = 0, all = (W.byOrder[order] || []).length;
+  (W.byOrder[order] || []).forEach(function (i) { var st = String(W.r[i][5]); if (st === 'racked') racked++; else if (st === 'rejected') rej++; else if (st === 'ready') ready++; else if (st === 'shipped') ship++; else if (st === 'closed') closed++; });
+  var done = all > 0 && racked + rej + ready + ship + closed === all;
   o[9] = racked; o[10] = rej; o[16] = ready; o[17] = ship;
   if (done && o[7] !== 'done') { o[7] = 'done'; o[8] = t; } else if (!done && o[7] === 'done') { o[7] = 'open'; o[8] = ''; }
   W.odirty[oi] = 1;
@@ -1030,7 +1034,27 @@ function woApply_(ev, me, station) {
   if (ev.type === 'WOUNDO') return woUndo_(ev, me, t, station);
   if (ev.type === 'WODELETE') return woDelete_(ev, me, t, station);
   if (ev.type === 'WONETDEL') return woNetDel_(ev, me, t, station);
+  if (ev.type === 'WOCLOSE') return woClose_(ev, me, t, station);
   return 'Unknown work order scan.';
+}
+// a manager marks an order complete (version 19): its nets were made and put into stock by hand, without scans. Every net still in
+// production (waiting or received at a step) is closed. Stock and the people's numbers do not change. Each net's row in Production
+// keeps where it was, so a manager can put it back with Change.
+function woClose_(ev, me, t, station) {
+  var why = String(ev.reason || '').trim().slice(0, 200); if (!why) return 'Say why the order is marked complete.';
+  var W = woLoad_(), order = String(ev.order || ''), n = 0;
+  if (W.oidx[order] == null) return 'Work order ' + order + ' not found.';
+  (W.byOrder[order] || []).forEach(function (j) {
+    var r = W.r[j].slice(), before = r.slice(4), st = String(r[5] || 'wait');
+    if (st !== 'wait' && st !== 'recv') return;
+    r[5] = 'closed'; r[10] = ''; r[6] = me.id; r[7] = t; r[17] = why;
+    woSet_(j, r);
+    W.prod.push(prodRow_(ev, t, me.id, r, Number(r[4]), 'Completed by hand', { id: ev.id + '#' + (++n), station: station, before: before, after: woState_(r) }));
+  });
+  if (!n) return 'No net of ' + order + ' is left in production.';
+  woOrderUpdate_(order, t);
+  sheet_('Scans').appendRow([ev.id, t, 'WOCLOSE', me.id, workerName_(me.id), order, '', '', 0, '', '', 'Marked complete: ' + order + ' · ' + n + ' net(s) closed, stock unchanged · reason: ' + why, station, why]);
+  return null;
 }
 // pick list short (version 15, managers): send nets of one size and colour to production from the pick list. It makes a door work
 // order for the rack, labels not printed yet; whoever prints labels prints them on the Work orders page. More nets for the same size and
@@ -1457,8 +1481,9 @@ function cusSend_(me, body) {
   cusWrite_(writes);
   return { ok: true, v: VERSION, orders: out, refused: refused };
 }
-function cusText_(code, all, ready, ship, rej, t) { // what the team reads in the App status column
+function cusText_(code, all, ready, ship, rej, t, closed) { // what the team reads in the App status column
   var when = Utilities.formatDate(t, Session.getScriptTimeZone(), 'dd MMM HH:mm'), left = all - rej;
+  if (closed && left > 0 && ready + ship + closed === left) return 'Completed by hand · ' + when;
   if (left > 0 && ship === left) return 'Shipped · ' + when + (rej ? ' · ' + rej + ' rejected' : '');
   if (left > 0 && ready + ship === left && !rej) return 'Ready to ship · ' + when;
   if (!ready && !ship && !rej) return 'Sent to production · ' + code + ' · ' + all + ' label' + (all > 1 ? 's' : '') + ' · ' + when;
@@ -1466,11 +1491,11 @@ function cusText_(code, all, ready, ship, rej, t) { // what the team reads in th
 }
 function cusTrack_(o, t) { // a custom order changed: write the new status of each customer order in it into the order sheet (only when the words change)
   var subs = cusSubs_(o); if (!subs) return;
-  var W = WO_, cnt = subs.map(function () { return { all: 0, ready: 0, ship: 0, rej: 0 }; }), base = function (s) { return String(s || '').split(' · ').slice(0, 2).join(' · '); }, ch = false;
-  (W.byOrder[o[0]] || []).forEach(function (i) { var r = W.r[i], sb = cusSubOf_(subs, String(r[0])); if (!sb) return; var c = cnt[subs.indexOf(sb)], st = String(r[5]); c.all++; if (st === 'ready') c.ready++; else if (st === 'shipped') c.ship++; else if (st === 'rejected') c.rej++; });
+  var W = WO_, cnt = subs.map(function () { return { all: 0, ready: 0, ship: 0, rej: 0, closed: 0 }; }), base = function (s) { return String(s || '').split(' · ').slice(0, 2).join(' · '); }, ch = false;
+  (W.byOrder[o[0]] || []).forEach(function (i) { var r = W.r[i], sb = cusSubOf_(subs, String(r[0])); if (!sb) return; var c = cnt[subs.indexOf(sb)], st = String(r[5]); c.all++; if (st === 'ready') c.ready++; else if (st === 'shipped') c.ship++; else if (st === 'rejected') c.rej++; else if (st === 'closed') c.closed++; });
   subs.forEach(function (sb, k) {
     var c = cnt[k]; if (!c.all) return;
-    var txt = cusText_(String(o[0]), c.all, c.ready, c.ship, c.rej, t);
+    var txt = cusText_(String(o[0]), c.all, c.ready, c.ship, c.rej, t, c.closed);
     if (base(txt) === base(sb.st)) return;
     sb.st = txt; ch = true;
     (WO_.cus = WO_.cus || []).push({ c: sb, text: txt });

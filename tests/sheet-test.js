@@ -72,7 +72,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 18 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 19 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -130,7 +130,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 18', state().v === 18);
+expect('doGet says version 19', state().v === 19);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -375,7 +375,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 18 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 19 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -536,6 +536,23 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'sh-scan', type: 'WOSTEP', code: so3.id + '-01/5', act: 'RECV', from: [0, 'wait'], t: at(97) }]);
   expect('v15: a net of the order is scanned: its labels exist, so nothing more joins it', !r.refused.length && !ord(so3.id).wait);
   expect('v15: a send of 1001 nets or a window net is refused', as(T.token, [{ id: 'sh-x1', type: 'WOSHORT', net: SN, qty: 1001, t: at(98) }, { id: 'sh-x2', type: 'WOSHORT', net: 'XX', qty: 5, t: at(98) }]).refused.length === 2);
+
+  // ---- version 19: Mark complete (managers): nets made and stocked by hand, no scans. Stock does not change ----
+  const MC = call({ action: 'wocreate', t: T.token, orders: [{ net: WN, qty: 3 }] }).orders[0].id, stock0 = JSON.stringify(sheets.Stock.data);
+  as(WK, [{ id: 'mc-r', type: 'WOSTEP', code: MC + '-01/3', act: 'RECV', from: [0, 'wait'], t: at(99) }]);
+  r = as(WK, [{ id: 'mc-w', type: 'WOCLOSE', order: MC, reason: 'Made without scanning', t: at(99) }]);
+  expect('v19: a worker cannot mark an order complete', r.refused.length === 1 && /manager/.test(r.refused[0].why) && ord(MC).state !== 'done');
+  r = as(T.token, [{ id: 'mc-0', type: 'WOCLOSE', order: MC, t: at(99) }]);
+  expect('v19: Mark complete needs a reason', r.refused.length === 1);
+  r = as(T.token, [{ id: 'mc-1', type: 'WOCLOSE', order: MC, reason: 'Made without scanning', t: at(100) }]);
+  expect('v19: manager marks complete: every net closed, the order is done, stock unchanged, logged with who and why', !r.refused.length && ord(MC).state === 'done' && nets().filter((x) => x[1] === MC).every((x) => x[5] === 'closed' && x[6] === 'EMP-06') &&
+    JSON.stringify(sheets.Stock.data) === stock0 && sheets.Production.data.filter((x) => String(x[0]).indexOf('mc-1#') === 0 && x[8] === 'Completed by hand').length === 3 && sheets.Scans.data.some((x) => x[0] === 'mc-1' && x[2] === 'WOCLOSE' && x[13] === 'Made without scanning'));
+  r = as(WK, [{ id: 'mc-s', type: 'WOSTEP', code: MC + '-02/3', act: 'RECV', from: [0, 'closed'], t: at(101) }, { id: 'mc-s2', type: 'WOSTEP', code: MC + '-02/3', act: 'RECV', t: at(101) }]);
+  expect('v19: a closed net cannot be scanned at a step', r.refused.length === 2 && /completed by hand/.test(r.refused[1].why));
+  r = as(T.token, [{ id: 'mc-2', type: 'WOCLOSE', order: MC, reason: 'again', t: at(101) }]);
+  expect('v19: nothing left to close: refused', r.refused.length === 1 && /No net/.test(r.refused[0].why));
+  r = as(T.token, [{ id: 'mc-3', type: 'WOSET', codes: [MC + '-02/3'], step: 1, status: 'wait', reason: 'still to stitch', t: at(102) }]);
+  expect('v19: Change brings a closed net back: the order is open again', !r.refused.length && netRow(MC + '-02/3')[5] === 'wait' && ord(MC).state === 'open');
 
   // ---- version 17: custom size orders from the team's order sheet ----
   const WEB = 'Website Orders', AMZ = 'Amazon test';
