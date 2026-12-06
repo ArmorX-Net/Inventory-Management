@@ -501,6 +501,10 @@ const STEPS = [
     await pc.click('#cusLoad'); await pc.waitForSelector('[data-cus-chg]');
     const cc = await pc.textContent('#cusBox');
     expect('v20 app: a changed order shows Change CH1, what changed and Make new labels', /Change CH1/.test(cc) && /#9100/.test(cc) && /H 100 × W 80[\s\S]*H 104 × W 80/.test(cc) && /1 changed/.test(cc));
+    expect('v20 app: the card says when to write Change and when Replacement, each with an "i"', /changed size, colour or date: write Change[\s\S]*make again: write Replacement/.test(await pc.textContent('#cusCard')) && !!(await pc.$('#cusCard [data-tip="CUSCHANGE"]')) && !!(await pc.$('#cusCard [data-tip="CUSREPL"]')));
+    await pc.click('#cusCard .cus-how [data-tip="CUSREPL"]');
+    expect('v20 app: the Replacement "i" says it is not for a size or colour change and the first net stays', /Not for a size or colour change[\s\S]*first net and its label stay/.test(await pc.textContent('#tipPop, .tip-pop, body')));
+    await pc.click('[data-tipx="1"].pop-x');
     expect('v20 app: a left-over that fits a new order is offered with where it sits', /Use left-over LO001[\s\S]*trim[\s\S]*AL-C1-R1/.test(cc));
     await pc.click('[data-cus-chg]'); await pc.waitForSelector('[data-od]');
     expect('v20 app: new label printed with CH1; the net was already started, so the manager is asked what production did', /CH1/.test(await pc.$eval('#print-area', (e) => e.textContent)) && /Already started/.test(await pc.textContent('#cusBox')));
@@ -966,6 +970,7 @@ const STEPS = [
   expect('left-over custom nets are listed for managers with where they sit', /LO001[\s\S]*AL-C1-R1/.test(await p9.textContent('.lo-card')));
   await p9.evaluate(() => { location.hash = 'scan'; }); await p9.waitForSelector('#scanIn');
   expect('the old label of a changed net says it changed and which label to use', /Changed[\s\S]*CH1[\s\S]*6300002/.test(await scan9('6300001')));
+  expect('the old label message has an "i" that says what to do', !!(await p9.$('#fb [data-tip="CUSOLD"]')));
   await scan9('6300002');
   expect('the CH1 label scans as that net', /#6300 · net 1\/1/.test(await p9.textContent('.wo-code')));
   await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
