@@ -465,6 +465,57 @@ const STEPS = [
   expect('refresh after opening the app does not throw the scan station back to the start', (await p3.inputValue('#paSize').catch(() => 'GONE')) === '210 9');
   await ctx3.close();
 
+  // ---- version 20: a customer changed a sent custom order (Change in the order sheet), left-over nets offered to a new order ----
+  {
+    const pc = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    pc.on('pageerror', (e) => errors.push(e.message));
+    const W1 = 'CU-W-100x80-CM-BLACK-3000-C', W2 = 'CU-W-104x80-CM-BLACK-3000-C';
+    const ordOut = (code, st, step) => ({ id: 'CW005', net: code === '9100001' ? W1 : W2, qty: 1, created: '2026-12-05T10:00:00.000Z', by: 'Owner', due: '', state: 'open', finished: '', racked: 0, rejected: 0, note: '', purpose: 'Custom', ref: '', lines: [{ net: code === '9100001' ? W1 : W2, qty: 1 }], ready: 0, shipped: 0, wait: false, owed: 0,
+      custom: { cw: 1, subs: [Object.assign({ src: 'Website Orders', id: '#9100', key: '9100', off: 0, n0: 1, rep: 0, ship: 'Sat, 5 December, 2026', rows: [50] }, code === '9100001' ? {} : { top: 2, ch: 1, chs: { 9100002: 1 }, nos: { 9100002: 1 }, old: { 9100001: '9100002' } })] },
+      nets: [[1, step, st, 'EMP-00', '2026-12-05T11:00:00.000Z', '', 1, 0, ['EMP-00', '', '', '', ''], '', code === '9100001' ? W1 : W2, '', '#9100', code]] });
+    let changed = false, sent = null, posted = [];
+    const custom = { ok: true, v: 20, admin: false, hold: 0, sent: 0, tabErr: [], tabs: ['Website Orders'], orders: [
+      { tab: 'Website Orders', row: 50, id: '#9100', key: '9100', rep: 0, ship: 'Sat, 5 December, 2026', total: 1, lines: [{ row: 50, door: false, h: '104', w: '80', unit: 'CM', col: 'BLACK', royal: false, qty: 1, vel: '3000' }], problems: [],
+        change: { cw: 'CW005', ch: 1, changed: [{ code: '9100001', no: 1, was: W1, now: W2, st: 'wait' }], added: [], fewer: 0, ship: null, problems: [], diff: true } },
+      { tab: 'Website Orders', row: 51, id: '#9101', key: '9101', rep: 0, ship: 'Sun, 6 December, 2026', total: 1, lines: [{ row: 51, door: false, h: '98', w: '78', unit: 'CM', col: 'BLACK', royal: false, qty: 1, vel: '3000' }], problems: [],
+        left: [{ lo: 'LO001', net: W1, need: 'CU-W-98x78-CM-BLACK-3000-C', exact: false, place: 'AL-C1-R1', made: '2026-12-05T10:00:00.000Z', from: '#9000' }] }] };
+    await pc.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
+    await pc.route(/script\.google\.com/, async (r) => {
+      const q = r.request();
+      if (q.method() === 'POST') {
+        const b = JSON.parse(q.postData() || '{}');
+        if (b.action === 'cuschange') { changed = true; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 20, order: ordOut('9100002', 'recv', 1), codes: ['9100002'], ch: 1, changed: [{ code: '9100002', no: 1, was: W1, now: W2 }] }) }); }
+        if (b.action === 'cussend') { sent = b.pick; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 20, orders: [], refused: [] }) }); }
+        posted = posted.concat(b.events || []);
+        return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, saved: (b.events || []).map((e) => e.id), refused: [] }) });
+      }
+      if (/custom=1/.test(q.url())) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(changed ? Object.assign({}, custom, { orders: custom.orders.slice(1) }) : custom) });
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 20, me: { id: 'EMP-00', name: 'Owner', level: 'Owner' }, stock: {}, batches: [], workers: [{ id: 'EMP-00', name: 'Owner', role: 'Owner', level: 'Owner', active: true, pin: true }], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [],
+        wo: { orders: [changed ? ordOut('9100002', 'recv', 1) : ordOut('9100001', 'recv', 1)], rights: { me: true, ids: [] }, daily: [], left: [] }, at: new Date().toISOString() }) });
+    });
+    const ownc = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-00.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-00', name: 'Owner', level: 'Owner' } });
+    await pc.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.__printed = 0; window.print = () => { window.__printed++; }; }, JSON.stringify(ownc));
+    await pc.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders');
+    await pc.waitForTimeout(1500); await pc.evaluate(() => { location.hash = 'scan'; }); await pc.waitForSelector('#scanIn'); await pc.evaluate(() => { location.hash = 'orders'; });
+    await pc.waitForSelector('#cusLoad'); await pc.waitForTimeout(500);
+    await pc.click('#cusLoad'); await pc.waitForSelector('[data-cus-chg]');
+    const cc = await pc.textContent('#cusBox');
+    expect('v20 app: a changed order shows Change CH1, what changed and Make new labels', /Change CH1/.test(cc) && /#9100/.test(cc) && /H 100 × W 80[\s\S]*H 104 × W 80/.test(cc) && /1 changed/.test(cc));
+    expect('v20 app: a left-over that fits a new order is offered with where it sits', /Use left-over LO001[\s\S]*trim[\s\S]*AL-C1-R1/.test(cc));
+    await pc.click('[data-cus-chg]'); await pc.waitForSelector('[data-od]');
+    expect('v20 app: new label printed with CH1; the net was already started, so the manager is asked what production did', /CH1/.test(await pc.$eval('#print-area', (e) => e.textContent)) && /Already started/.test(await pc.textContent('#cusBox')));
+    await pc.click('[data-od="0|keep"]'); await pc.fill('[data-odpi="0"]', 'al-c2-r1'); await pc.click('[data-odk="0"]');
+    await pc.waitForTimeout(300);
+    const qc = await pc.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+    const evs = qc.log.filter((e) => e.type === 'WOSET' || e.type === 'WOLEFT');
+    expect('v20 app: Start again, keep the old net: the net goes back to Cutting and the old one is kept at its place', evs.some((e) => e.type === 'WOSET' && e.codes[0] === '9100002' && e.step === 0) && evs.some((e) => e.type === 'WOLEFT' && e.act === 'keep' && e.net === W1 && e.place === 'AL-C2-R1'));
+    await pc.waitForSelector('[data-cus-lo]');
+    await pc.check('[data-cus-lo]'); await pc.check('[data-cus-tick]'); await pc.click('#cusSend'); await pc.waitForTimeout(400);
+    expect('v20 app: sending with the left-over ticked sends its number', sent && sent[0].id === '#9101' && sent[0].lo && sent[0].lo[0] === 'LO001');
+    expect('v20 app: the custom order card fits the phone', (await pc.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pc.close();
+  }
+
   // printouts: big side sign (one per A4 landscape) and the rack layout sheet
   const p4 = await browser.newPage({ viewport: { width: 390, height: 844 } });
   p4.on('pageerror', (e) => errors.push(e.message));
@@ -533,7 +584,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 19\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 20\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -838,7 +889,12 @@ const STEPS = [
       lines: [{ net: WIN, qty: 2 }, { net: DOOR, qty: 1 }, { net: AWIN, qty: 1 }],
       nets: { 1: Object.assign(cn(1, WIN), { code: '6200001', ref: '#6200' }), 2: Object.assign(cn(2, WIN), { code: '6200002', ref: '#6200' }), 3: Object.assign(cn(3, DOOR), { code: '6201001', ref: '#6201' }), 4: Object.assign(cn(4, AWIN), { code: '40311111112222222003', ref: '403-1111111-2222222' }) },
       custom: { cw: 1, subs: [{ src: 'Website Orders', id: '#6200', key: '6200', off: 0, n0: 2, rep: 0, ship: 'Thu, 3 December, 2026', rows: [430] }, { src: 'Website Orders', id: '#6201', key: '6201', off: 0, n0: 1, rep: 0, ship: 'Fri, 4 December, 2026', rows: [431] },
-        { src: 'Amazon', id: '403-1111111-2222222', key: '40311111112222222', off: 2, n0: 1, rep: 1, ship: 'Fri, 4 December, 2026', rows: [2300] }] } } } };
+        { src: 'Amazon', id: '403-1111111-2222222', key: '40311111112222222', off: 2, n0: 1, rep: 1, ship: 'Fri, 4 December, 2026', rows: [2300] }] } },
+    // version 20: the customer changed #6300 after it was sent: its net has a new barcode and a CH1 label; the old label 6300001 is dead
+    CW002: { id: 'CW002', net: WIN, qty: 1, created: '2026-12-05T13:00:00.000Z', by: 'Test Picker', due: '', state: 'open', finished: '', racked: 0, rejected: 0, ready: 0, shipped: 0, note: '1 customer order · 1 window', purpose: 'Custom', ref: '',
+      lines: [{ net: WIN, qty: 1 }], nets: { 1: Object.assign(cn(1, WIN), { code: '6300002', ref: '#6300' }) },
+      custom: { cw: 1, subs: [{ src: 'Website Orders', id: '#6300', key: '6300', off: 0, n0: 1, rep: 0, ship: 'Mon, 7 December, 2026', rows: [440], top: 2, ch: 1, chs: { 6300002: 1 }, nos: { 6300002: 1 }, old: { 6300001: '6300002' } }] } } },
+    left: [{ id: 'LO001', net: WIN, from: '#6000', code: '6000001', made: '2026-12-05T10:00:00.000Z', place: 'AL-C1-R1', note: '' }] };
   await p9.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(cs9));
   await p9.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await p9.waitForSelector('#woNew');
   const S9 = () => p9.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
@@ -903,6 +959,16 @@ const STEPS = [
   w9 = await S9();
   expect('a customer order with no net left leaves CW001', w9.wo.orders.CW001.qty === 2 && w9.wo.orders.CW001.custom.subs.length === 2 && /2 customer orders/.test(await p9.textContent('.wo-tbl')));
   expect('CW pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  // version 20: a changed custom order: the label says CH1 with the same net number; the old label says which label to use
+  await p9.click('.wo-idl[data-wo-open="CW002"]'); await p9.click('#woPrAll');
+  const ch9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
+  expect('a changed net prints with CH1, its own net number 1/1 and the new ship date', ch9.length === 1 && /CH1/.test(ch9[0]) && /1\/1/.test(ch9[0]) && /7 Dec/.test(ch9[0]));
+  expect('left-over custom nets are listed for managers with where they sit', /LO001[\s\S]*AL-C1-R1/.test(await p9.textContent('.lo-card')));
+  await p9.evaluate(() => { location.hash = 'scan'; }); await p9.waitForSelector('#scanIn');
+  expect('the old label of a changed net says it changed and which label to use', /Changed[\s\S]*CH1[\s\S]*6300002/.test(await scan9('6300001')));
+  await scan9('6300002');
+  expect('the CH1 label scans as that net', /#6300 · net 1\/1/.test(await p9.textContent('.wo-code')));
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
   // team 6 Dec 2026: the date and the roll size were cut off at the label edges: on paper they sit at least 2 mm in from the sides
   await p9.click('.wo-idl[data-wo-open="CW001"]'); await p9.click('#woPrAll');
   await p9.emulateMedia({ media: 'print' });

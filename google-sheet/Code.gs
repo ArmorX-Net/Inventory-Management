@@ -62,7 +62,12 @@
 // Version 19 (6 Dec 2026, team feedback): a manager marks a work order complete when its nets were made and put into stock by
 //   hand without scanning (WOCLOSE, reason needed). The nets still in production are closed ("completed by hand"); stock does not
 //   change. A closed net can be put back at a step with Change (WOSET).
-var VERSION = 19;
+// Version 20 (6 Dec 2026, owner plan "Custom order changes and left-over nets"): the order sheet's Production column takes
+//   Change (the customer changed size, colour or ship date after the order was sent). The app also compares the sheet with what
+//   it sent; both must agree. "Make new labels" (cuschange) gives the changed nets new barcodes (never used before) and CH1, CH2 on
+//   the label; the old labels stop working. Left-over custom nets (WOLEFT, Manager): kept with where they sit, or scrapped; a
+//   kept one that fits a new custom order (same or 1-2 inches bigger) is offered when sending and can be used for it.
+var VERSION = 20;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -72,7 +77,7 @@ var LOCK_MIN = 15;          // first lock; doubles with every further lock, up t
 var LEVELS = ['Worker', 'Manager', 'Admin', 'Owner']; // Owner = the business owner: everything an admin can do, plus reset
 // Scan types that need more than Worker level. Everything else (production steps, rack-in, IN, OUT, pick, refill,
 // empty, swap, returns, undo of your own scan) is open to every signed-in worker.
-var NEEDS = { WOCLOSE: 'Manager', WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
+var NEEDS = { WOLEFT: 'Manager', WOCLOSE: 'Manager', WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
 
 var STAGES = ['Label printed', 'Cutting', 'Stitching · base', 'Stitching · sides', 'Final finishing', 'Packing', 'On rack'];
 var TABS = {
@@ -91,6 +96,7 @@ var TABS = {
   'WO nets done': ['Code', 'Order', 'No', 'Net ID', 'Step', 'Status', 'Last by', 'Last at', 'Box', 'Label', 'Received at', 'Reworks', 'Cut by', 'Base by', 'Sides by', 'Finish by', 'Pack by', 'Note', 'Dest', 'Ref'],
   Production: ['Event ID', 'Time', 'Worker ID', 'Worker', 'Order', 'Net code', 'Net', 'Step', 'Action', 'Minutes', 'Box', 'Reason', 'Caused by', 'Entered by', 'Station', 'Before', 'After', 'Undone'],
   'WO deleted': ['Deleted at', 'By', 'Reason', 'Tab', 'Row'],
+  'Left-overs': ['ID', 'Net ID', 'Net', 'From order', 'From net', 'Made', 'Kept at', 'State', 'Updated', 'By', 'Used for', 'Note'],
   'Production daily': ['Day', 'Worker ID', 'Worker', 'Step', 'Received', 'Done', 'Minutes', 'Timed', 'Rejects caused', 'Rework caused', 'First', 'Last']
 };
 // In boxes: how many nets are in each box (or TOP), one row per box + net. Put away adds, a manager's box change or an
@@ -340,6 +346,7 @@ function doPost(e) {
     WO_ = null;
     if (body.action === 'wocreate') { var cr = woCreate_(me, body); woFlush_(); return json_(cr); }
     if (body.action === 'cussend') { var cs = cusSend_(me, body); woFlush_(); return json_(cs); }
+    if (body.action === 'cuschange') { var cc = cusChange_(me, body); woFlush_(); return json_(cc); }
     if (body.action === 'cusconfig') return json_(cusConfig_(me, body));
     var scans = rows_('Scans'), seen = {}, mine = {};
     scans.slice(-2000).forEach(function (r) { seen[r[0]] = true; });
@@ -947,7 +954,7 @@ function woApply_(ev, me, station) {
   ev.who = me.id;
   if (ev.type === 'WOSTEP') {
     var c = woParse_(ev.code), i = c ? W.idx[c.base] : null;
-    if (i == null) return 'Work order net ' + (ev.code || '') + ' not found.';
+    if (i == null) { var ol = cusOldOf_(String(ev.code || '').trim()); return ol ? 'Changed: ' + ev.code + ' is an old label. Use the CH' + ol.ch + ' label (' + ol.code + ').' : 'Work order net ' + (ev.code || '') + ' not found.'; }
     if (c.label < (Number(W.r[i][9]) || 1)) return 'Old label ' + ev.code + ': it was printed again, use the new label.';
     woPrinted_(String(W.r[i][1])); // a net was scanned, so its labels exist
     var cur = woState_(W.r[i]);
@@ -1035,6 +1042,7 @@ function woApply_(ev, me, station) {
   if (ev.type === 'WODELETE') return woDelete_(ev, me, t, station);
   if (ev.type === 'WONETDEL') return woNetDel_(ev, me, t, station);
   if (ev.type === 'WOCLOSE') return woClose_(ev, me, t, station);
+  if (ev.type === 'WOLEFT') return loEvent_(ev, me, t, station);
   return 'Unknown work order scan.';
 }
 // a manager marks an order complete (version 19): its nets were made and put into stock by hand, without scans. Every net still in
@@ -1286,7 +1294,7 @@ function woRead_(me) {
     out.push(x);
   });
   var mgr = atLeast_(me.level, 'Manager'), since = day_(new Date(now - 35 * 864e5));
-  return { orders: out, rights: { me: canLabels_(me), ids: mgr ? rights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [] };
+  return { orders: out, rights: { me: canLabels_(me), ids: mgr ? rights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [], left: loList_() };
 }
 // every night: the net rows of orders finished more than 14 days ago move to "WO nets done" (Production keeps every scan)
 function woArchive_(t) {
@@ -1400,17 +1408,26 @@ function cusScan_() {
     }
     list.forEach(function (o) {
       var marks = [o.prod].concat(o.lines.map(function (l) { return l.prod; })).map(function (x) { return x.toLowerCase(); });
-      if (o.app || o.lines.some(function (l) { return l.app; })) { if (marks.some(function (x) { return /ready|go/.test(x); })) already++; return; }
+      var chg = marks.some(function (x) { return /^change/.test(x); }), go = marks.some(function (x) { return /^(ready|go|yes)\b/.test(x); });
+      var app = o.app || o.lines.some(function (l) { return l.app; }), was = (app || chg) ? cusSentOf_(W, o.tab, cusKey_(o.raw).id, o.row) : null;
+      if (was) { // sent before: Change in the Production column and the app's own compare must agree (version 20)
+        var c = cusCheck_(o, sent, true), d = cusDiff_(c, was);
+        if (chg && d.diff) { c.change = d; c.problems = c.problems.concat(d.problems); out.push(c); return; }
+        if (chg && !d.diff) { if (was.sub.ch) { already++; return; } c.change = d; c.problems = ['Production says Change, but nothing is different from what was sent in ' + was.cw + '. Check the size, colour and ship date in the sheet.']; out.push(c); return; }
+        if (d.diff && go && !d.fewer) { c.change = d; c.problems = ['The sheet is different from what was sent in ' + was.cw + ', but Production does not say Change. Check with the order team, then write Change.']; out.push(c); return; }
+        if (go) already++; return;
+      }
+      if (app) { if (go || chg) already++; return; }
       if (marks.some(function (x) { return /hold/.test(x); })) { hold++; return; }
-      if (!marks.some(function (x) { return /^(ready|go|yes)\b/.test(x); })) return;
+      if (!go && !chg) return;
       out.push(cusCheck_(o, sent));
     });
   });
   out.sort(function (a, b) { return (a.shipT || 9e15) - (b.shipT || 9e15) || (a.tab < b.tab ? -1 : 1) || a.row - b.row; });
   return { orders: out, hold: hold, sent: already, tabErr: tabErr, tabs: cfg.tabs };
 }
-function cusCheck_(o, sent) { // what production needs from one order, and what is wrong in it (the order cannot be sent until it is fixed)
-  var k = cusKey_(o.raw), rep = /replac/i.test(o.raw + ' ' + o.note), bad = [], lines = [], total = 0;
+function cusCheck_(o, sent, chg) { // what production needs from one order, and what is wrong in it (the order cannot be sent until it is fixed)
+  var k = cusKey_(o.raw), rep = !chg && /replac/i.test(o.raw + ' ' + o.note), bad = [], lines = [], total = 0;
   if (/cancel/i.test(o.status)) bad.push('Order status says cancelled.');
   if (!o.lines.length) bad.push('No size in this order.');
   o.lines.forEach(function (l) {
@@ -1432,12 +1449,12 @@ function cusCheck_(o, sent) { // what production needs from one order, and what 
   var tq = cusNum_(o.tq); if (o.tq && tq !== total) bad.push('Total Qty is ' + o.tq + ' but the sizes add up to ' + total + '.');
   if (total > WO_MAX) bad.push('More than ' + WO_MAX + ' nets in one order.');
   var before = sent[o.tab + '|' + k.id] || [];
-  if (before.length && !rep) bad.push('Already sent to production as ' + before.join(', ') + '. If this is a replacement, write Replacement in the Order ID or the seller note.');
+  if (before.length && !rep && !chg) bad.push('Already sent to production as ' + before.join(', ') + '. If the customer changed it, write Change in the Production column. If this is a replacement, write Replacement in the Order ID or the seller note.');
   return { tab: o.tab, row: o.row, id: k.id, key: k.key, rep: rep && before.length ? before.length : 0, ship: o.ship, shipT: cusShipT_(o.ship), lines: lines, total: total, problems: bad, rows: [o.row].concat(o.lines.map(function (l) { return l.row; })).filter(function (x, i, a) { return a.indexOf(x) === i; }) };
 }
 function cusList_(me) {
   if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can see custom orders.' };
-  var x = cusScan_(); x.orders.forEach(function (o) { delete o.rows; });
+  var x = cusScan_(), L = loKept_(); x.orders.forEach(function (o) { delete o.rows; if (!o.change && !o.problems.length) o.left = loSuggest_(o, L); });
   return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin') };
 }
 function cusNetId_(l) { return 'CU-' + (l.door ? 'D' : 'W') + '-' + l.h + 'x' + l.w + '-' + l.unit + '-' + l.col + '-' + (l.vel || 0) + '-' + (l.royal ? 'R' : 'C'); }
@@ -1449,8 +1466,8 @@ function cusSend_(me, body) {
   if (req) { W.o.forEach(function (o) { if (String(o[12]) === req) { var a = woOrderOut_(o); a.nets = woNetsOut_(o[0]); out.push(a); } }); if (out.length) return { ok: true, v: VERSION, orders: out, refused: [], again: true }; }
   var pick = (body.pick || []).slice(0, CUS_MAX_ORDERS); if (!pick.length) return { ok: false, error: 'Tick the orders to send.' };
   var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
-  var seq = PropertiesService.getScriptProperties(), subs = [], nets = [], lines = {}, keys = [], used = {}, due = 0;
-  W.o.forEach(function (a) { (cusSubs_(a) || []).forEach(function (c) { var u = used[c.key] = used[c.key] || { n: 0, top: 0 }; u.n++; u.top = Math.max(u.top, (c.off || 0) + (Number(c.n0) || 0)); }); });
+  var seq = PropertiesService.getScriptProperties(), subs = [], nets = [], lines = {}, keys = [], used = {}, due = 0, uses = [];
+  W.o.forEach(function (a) { (cusSubs_(a) || []).forEach(function (c) { var u = used[c.key] = used[c.key] || { n: 0, top: 0 }; u.n++; u.top = Math.max(u.top, cusTop_(c)); }); });
   pick.forEach(function (p) {
     var o = x.orders.filter(function (a) { return a.tab === p.tab && a.row === Number(p.row) && a.id === p.id; })[0];
     if (!o) { refused.push({ id: p.id, why: 'Not Ready in the sheet any more, already sent, or the rows moved. Check the order sheet again.' }); return; }
@@ -1460,6 +1477,7 @@ function cusSend_(me, body) {
     if (!key) { var nx = (Number(seq.getProperty('CUS_SEQ')) || 0) + 1; seq.setProperty('CUS_SEQ', String(nx)); key = '0' + pad_(nx, 5); } // no order number in digits: the app gives one
     var u = used[key] = used[key] || { n: 0, top: 0 }, off = u.top;
     var sub = { src: o.tab, id: o.id, key: key, off: off, n0: o.total, rep: u.n, ship: o.ship, rows: o.rows, st: '' };
+    if (p.lo && p.lo.length) uses.push({ o: o, lo: p.lo, from: nets.length });
     u.n++; u.top = off + o.total;
     var k = off;
     o.lines.forEach(function (l) {
@@ -1477,6 +1495,7 @@ function cusSend_(me, body) {
     t, me, req, { id: 'CU-', station: body.station || '', code: code, custom: custom, nets: nets });
   var writes = subs.map(function (c) { c.st = cusText_(code, c.n0, 0, 0, 0, t); return { c: c, text: c.st }; });
   row[20] = JSON.stringify(custom);
+  uses.forEach(function (u) { loUse_(u, nets, code, t, me); }); // left-over nets used for these orders (version 20)
   var outO = woOrderOut_(row); outO.nets = woNetsOut_(code); out.push(outO);
   cusWrite_(writes);
   return { ok: true, v: VERSION, orders: out, refused: refused };
@@ -1532,6 +1551,148 @@ function woNetDel_(ev, me, t, station) {
   W4.cus = clear;
   woFlush_();
   sheet_('Scans').appendRow([ev.id, t, 'WONETDEL', me.id, who, String(o[0]), '', '', -gone.length, '', '', 'Taken out of ' + o[0] + ': ' + gone.length + ' net(s) · ' + (left.length ? left.length + ' left' : 'order removed') + ' · reason: ' + why, station, why]);
+  return null;
+}
+// ---- version 20: changes after sending, and left-over nets ----
+function cusTop_(c) { return Math.max((c.off || 0) + (Number(c.n0) || 0), Number(c.top) || 0); } // highest net number ever used for that order number
+function cusSentOf_(W, src, id, row) { // the CW order that holds this customer order (sent from this row), and its part in it
+  var hit = null, mine = null;
+  W.o.forEach(function (o) { if (!o[0]) return; var c = cusOf_(o); if (!c || !c.subs) return; c.subs.forEach(function (sb) { if (sb.src === src && sb.id === id) { hit = { cw: String(o[0]), sub: sb }; if ((sb.rows || [])[0] === row) mine = hit; } }); });
+  return mine || hit;
+}
+function cusNo_(sb, code) { return sb.nos && sb.nos[code] ? Number(sb.nos[code]) : Number(String(code).slice(-3)) - (sb.off || 0); } // net number on the label (1/2)
+function cusDiff_(c, was) { // the sheet now (c) against the nets the app has for that customer order
+  var W = woLoad_(), app = [], sh = [], d = { cw: was.cw, ch: (was.sub.ch || 0) + 1, changed: [], added: [], fewer: 0, ship: null, problems: [], diff: false };
+  (W.byOrder[was.cw] || []).forEach(function (i) { var r = W.r[i], code = String(r[0]); if (code.length === String(was.sub.key).length + 3 && code.indexOf(was.sub.key) === 0) app.push({ i: i, code: code, no: cusNo_(was.sub, code), net: String(r[3]), st: String(r[5]) }); });
+  app.sort(function (a, b) { return a.no - b.no; });
+  c.lines.forEach(function (l) { for (var q = 0; q < l.qty; q++) sh.push(cusNetId_(l)); });
+  var left = app.slice(), rest = [];
+  sh.forEach(function (id) { for (var j = 0; j < left.length; j++) if (left[j].net === id) { left.splice(j, 1); return; } rest.push(id); });
+  left.forEach(function (a, j) { if (j < rest.length) d.changed.push({ code: a.code, no: a.no, was: a.net, now: rest[j], st: a.st }); });
+  d.added = rest.slice(left.length); d.fewer = Math.max(0, left.length - rest.length);
+  if (String(c.ship || '').trim() !== String(was.sub.ship || '').trim()) d.ship = { was: was.sub.ship || '', now: c.ship || '' };
+  d.diff = !!(d.changed.length || d.added.length || d.fewer || d.ship);
+  if (d.fewer) d.problems.push('The sheet has ' + d.fewer + ' net' + (d.fewer > 1 ? 's' : '') + ' fewer than ' + was.cw + '. Take the extra net out on Work orders first (Take out).');
+  if (d.changed.some(function (x) { return x.st === 'shipped'; })) d.problems.push('A net that changed is already shipped.');
+  d.n = app.length; d.total = app.length + d.added.length;
+  return d;
+}
+// "Make new labels" for a changed customer order (manager, or label printing today). The changed nets keep their step and get a new
+// barcode that was never used before, and CH1, CH2 ... on the label. A new ship date: every net of that customer order gets a new label.
+function cusChange_(me, body) {
+  if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can make new labels.' };
+  var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
+  var o = x.orders.filter(function (a) { return a.tab === body.tab && a.row === Number(body.row) && a.id === body.id && a.change; })[0];
+  if (!o) return { ok: false, error: 'This change is not in the order sheet any more, or it was already done. Check the order sheet again.' };
+  if (o.problems.length) return { ok: false, error: o.problems[0] };
+  var W = woLoad_(), d = o.change, oi = W.oidx[d.cw], t = new Date(); if (oi == null) return { ok: false, error: d.cw + ' not found.' };
+  var row = W.o[oi], c0 = cusOf_(row), was = cusSentOf_(W, o.tab, o.id, o.row), sb = c0.subs.filter(function (a) { return was && a.key === was.sub.key && a.off === was.sub.off; })[0];
+  if (!sb) return { ok: false, error: 'Check the order sheet again.' };
+  var top = cusTop_(sb), ch = (sb.ch || 0) + 1, codes = [], wasText = [];
+  sb.old = sb.old || {}; sb.chs = sb.chs || {}; sb.nos = sb.nos || {};
+  var redo = d.changed.slice();
+  if (d.ship) (W.byOrder[d.cw] || []).forEach(function (i) { var r = W.r[i], cd = String(r[0]); if (cd.length === String(sb.key).length + 3 && cd.indexOf(sb.key) === 0 && String(r[5]) !== 'shipped' && !redo.some(function (y) { return y.code === cd; })) redo.push({ code: cd, no: cusNo_(sb, cd), was: String(r[3]), now: String(r[3]) }); });
+  redo.forEach(function (y) {
+    var j = W.idx[y.code]; if (j == null) return;
+    var r = W.r[j].slice(), nc = sb.key + pad_(++top, 3);
+    delete W.idx[y.code]; r[0] = nc; r[3] = y.now; r[9] = 1; if (y.was !== y.now) r[17] = 'Changed CH' + ch + ': was ' + cusText2_(y.was);
+    W.idx[nc] = j; woSet_(j, r);
+    sb.old[y.code] = nc; sb.chs[nc] = ch; sb.nos[nc] = y.no; delete sb.chs[y.code]; delete sb.nos[y.code];
+    Object.keys(sb.old).forEach(function (k) { if (sb.old[k] === y.code) sb.old[k] = nc; }); // an older label points to the newest one
+    codes.push(nc); if (y.was !== y.now) wasText.push(y.no + ': ' + cusText2_(y.was) + ' -> ' + cusText2_(y.now));
+  });
+  var maxNo = 0, k = 0; (W.byOrder[d.cw] || []).forEach(function (i) { k = Math.max(k, Number(W.r[i][2]) || 0); var cd = String(W.r[i][0]); if (cd.indexOf(sb.key) === 0 && cd.length === String(sb.key).length + 3) maxNo = Math.max(maxNo, cusNo_(sb, cd)); });
+  d.added.forEach(function (id) {
+    var nc = sb.key + pad_(++top, 3), nr = [nc, d.cw, ++k, id, 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', 'Added with CH' + ch, '', sb.id];
+    W.idx[nc] = W.r.length; W.byOrder[d.cw].push(W.r.length); W.dirty[W.r.length] = 1; W.r.push(nr);
+    sb.chs[nc] = ch; sb.nos[nc] = ++maxNo; codes.push(nc); wasText.push('new net ' + maxNo + ': ' + cusText2_(id));
+  });
+  if (!codes.length) return { ok: false, error: 'Nothing to change.' };
+  sb.n0 = (Number(sb.n0) || 0) + d.added.length; sb.top = top; sb.ch = ch; if (d.ship) sb.ship = o.ship;
+  var all = (W.byOrder[d.cw] || []).map(function (i) { return W.r[i]; }), per = {}, ks = [];
+  all.forEach(function (r) { var id = String(r[3]); if (!per[id]) { per[id] = 0; ks.push(id); } per[id]++; });
+  row[3] = all.length; row[1] = ks.length === 1 ? ks[0] : 'MIX'; row[2] = ks.length === 1 ? '' : ks.length + ' sizes'; row[15] = ks.map(function (id) { return id + ':' + per[id]; }).join(',');
+  woOrderCount_(d.cw, t); // counts (an added net opens the order again); its App status words are replaced just below
+  var txt = 'Changed · CH' + ch + ' · ' + codes.length + ' new label' + (codes.length > 1 ? 's' : '') + ' · ' + d.cw + ' · ' + Utilities.formatDate(t, Session.getScriptTimeZone(), 'dd MMM HH:mm');
+  sb.rows = o.rows || sb.rows; sb.st = txt; row[20] = JSON.stringify({ cw: 1, subs: c0.subs }); W.odirty[oi] = 1;
+  var say = 'Changed CH' + ch + ' ' + o.id + ': ' + (wasText.join('; ') || '') + (d.ship ? (wasText.length ? '; ' : '') + 'ship date ' + d.ship.was + ' -> ' + d.ship.now : '');
+  W.prod.push(['CH-' + d.cw + '-' + sb.key + '-' + ch, t, me.id, workerName_(me.id), d.cw, '', row[1], '', say.slice(0, 480), '', '', '', '', me.id, body.station || '', '', '', '']);
+  sheet_('Scans').appendRow(['CH-' + d.cw + '-' + sb.key + '-' + ch, t, 'WOCHANGE', me.id, workerName_(me.id), d.cw, '', '', codes.length, '', '', say.slice(0, 480), body.station || '', '']);
+  (WO_.cus = WO_.cus || []).push({ c: sb, text: txt });
+  woFlush_();
+  var W2 = woLoad_(), outO = woOrderOut_(W2.o[W2.oidx[d.cw]]); outO.nets = woNetsOut_(d.cw);
+  return { ok: true, v: VERSION, order: outO, codes: codes, ch: ch, changed: redo.filter(function (y) { return y.was !== y.now; }).map(function (y) { return { code: sb.old[y.code], no: y.no, was: y.was, now: y.now }; }) };
+}
+function cusText2_(id) { var c = cusNet_(id); return c ? c.h + 'x' + c.w + ' ' + c.unit + ' ' + c.col.charAt(0) + c.col.slice(1).toLowerCase() : id; }
+function cusOldOf_(code) { // an old label of a changed net: { code: the label to use now, ch }
+  if (!/^\d{6,}$/.test(code)) return null;
+  var W = woLoad_(), hit = null;
+  W.o.forEach(function (o) { var c = cusOf_(o); if (c && c.subs) c.subs.forEach(function (sb) { if (sb.old && sb.old[code]) hit = { code: sb.old[code], ch: (sb.chs || {})[sb.old[code]] || sb.ch || 1 }; }); });
+  return hit;
+}
+// left-over custom nets: a made net nobody needs any more (the customer changed the order). Kept with where it sits, or scrapped.
+function loRows_() { return rows_('Left-overs'); }
+function loList_() { return loRows_().filter(function (r) { return r[0] && String(r[7]) === 'kept'; }).map(function (r) { return { id: String(r[0]), net: String(r[1]), from: String(r[3]), code: String(r[4]), made: iso_(r[5]), place: String(r[6] || ''), note: String(r[11] || '') }; }); }
+function loKept_() { return loList_(); }
+function loCm_(v, unit) { return Number(v) * (unit === 'IN' ? 2.54 : unit === 'MM' ? 0.1 : 1); }
+// a kept left-over fits a needed net: same door or window, same colour, the same size or up to 2 inches (5.1 cm) bigger each way
+function loFits_(have, need) {
+  var a = cusNet_(have), b = cusNet_(need); if (!a || !b || a.door !== b.door || a.col !== b.col) return 0;
+  var dh = loCm_(a.h, a.unit) - loCm_(b.h, b.unit), dw = loCm_(a.w, a.unit) - loCm_(b.w, b.unit);
+  if (Math.abs(dh) < 0.05 && Math.abs(dw) < 0.05) return 2; // exactly that size
+  return dh > -0.05 && dw > -0.05 && dh <= 5.1 && dw <= 5.1 ? 1 : 0; // bigger: trim it
+}
+function loSuggest_(o, L) { // left-overs that fit the nets of one order: [{ lo, net, exact, place, made, from }]
+  var out = [], taken = {};
+  o.lines.forEach(function (l) {
+    var need = cusNetId_(l);
+    for (var q = 0; q < l.qty; q++) {
+      var best = null;
+      L.forEach(function (x) { if (taken[x.id]) return; var f = loFits_(x.net, need); if (f && (!best || f > best.f)) best = { f: f, x: x }; });
+      if (!best) break;
+      taken[best.x.id] = 1; out.push({ lo: best.x.id, net: best.x.net, need: need, exact: best.f === 2, place: best.x.place, made: best.x.made, from: best.x.from });
+    }
+  });
+  return out;
+}
+// used for a new order (cusSend_): the left-over takes the place of one new net. Exactly the size: it waits for Ready to ship.
+// Bigger: it starts at Cutting to be trimmed. The left-over is marked used.
+function loUse_(u, nets, code, t, me) {
+  var W = woLoad_(), L = loRows_(), sh = sheet_('Left-overs'), done = {};
+  u.lo.forEach(function (id) {
+    var li = -1; L.forEach(function (r, i) { if (String(r[0]) === String(id) && String(r[7]) === 'kept') li = i; }); if (li < 0) return;
+    for (var n = u.from; n < nets.length && nets[n].ref === u.o.id; n++) {
+      if (done[n]) continue;
+      var f = loFits_(String(L[li][1]), nets[n].net); if (!f) continue;
+      var j = W.idx[nets[n].code]; if (j == null) continue;
+      var r = W.r[j].slice(); r[4] = f === 2 ? WO_RACK : 0; r[5] = 'wait'; r[17] = 'Left-over ' + id + ' (' + cusText2_(String(L[li][1])) + ')' + (f === 2 ? '' : ': trim to size'); r[6] = me.id; r[7] = t;
+      woSet_(j, r); done[n] = 1;
+      sh.getRange(li + 2, 8, 1, 4).setValues([['used', t, workerName_(me.id), nets[n].code]]);
+      W.prod.push(['LO-' + id, t, me.id, workerName_(me.id), code, nets[n].code, nets[n].net, '', 'Left-over ' + id + ' used' + (f === 2 ? '' : ', trim to size'), '', '', '', '', me.id, '', '', '', '']);
+      return;
+    }
+  });
+}
+// WOLEFT (manager): act keep (a new left-over: ev.net, ev.from, ev.code, ev.place), scrap (a new one, or ev.lo already kept),
+// place (ev.lo now sits at ev.place)
+function loEvent_(ev, me, t, station) {
+  var act = String(ev.act || ''), sh = sheet_('Left-overs'), who = workerName_(me.id), place = String(ev.place || '').trim().toUpperCase().slice(0, 40);
+  if (act === 'keep' || (act === 'scrap' && !ev.lo)) {
+    if (!cusNet_(ev.net)) return 'Not a custom net.';
+    var L = loRows_(); if (L.some(function (r) { return String(r[11]).indexOf('#' + ev.id) >= 0; })) return null; // sent twice
+    var no = 0; L.forEach(function (r) { var m = /^LO(\d+)$/.exec(String(r[0])); if (m) no = Math.max(no, Number(m[1])); });
+    var id = 'LO' + pad_(no + 1, 3);
+    sh.appendRow([id, String(ev.net), cusText2_(String(ev.net)), String(ev.from || ''), String(ev.code || ''), t, act === 'keep' ? place : '', act === 'keep' ? 'kept' : 'scrap', t, who, '', String(ev.note || '').slice(0, 150) + ' #' + ev.id]);
+    sheet_('Scans').appendRow([ev.id, t, 'WOLEFT', me.id, who, String(ev.from || ''), String(ev.net), cusText2_(String(ev.net)), 1, '', place, (act === 'keep' ? 'Left-over kept ' + id + (place ? ' at ' + place : '') : 'Left-over scrapped ' + id) + ' (from ' + (ev.from || '') + ')', station, '']);
+    return null;
+  }
+  var L2 = loRows_(), i = -1; L2.forEach(function (r, k) { if (String(r[0]) === String(ev.lo || '')) i = k; });
+  if (i < 0) return 'Left-over ' + (ev.lo || '') + ' not found.';
+  if (String(L2[i][7]) !== 'kept') return 'Left-over ' + ev.lo + ' is ' + L2[i][7] + ' already.';
+  if (act === 'scrap') sh.getRange(i + 2, 8, 1, 3).setValues([['scrap', t, who]]);
+  else if (act === 'place') { sh.getRange(i + 2, 7, 1, 4).setValues([[place, 'kept', t, who]]); }
+  else return 'Unknown left-over action.';
+  sheet_('Scans').appendRow([ev.id, t, 'WOLEFT', me.id, who, String(L2[i][3]), String(L2[i][1]), String(L2[i][2]), 1, '', place, act === 'scrap' ? 'Left-over scrapped ' + ev.lo : 'Left-over ' + ev.lo + ' now at ' + place, station, '']);
   return null;
 }
 // write the App status of orders into the order sheet. The rows are checked first: if someone added rows above, the order is found again
