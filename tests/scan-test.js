@@ -497,8 +497,9 @@ const STEPS = [
     await pc.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.__printed = 0; window.print = () => { window.__printed++; }; }, JSON.stringify(ownc));
     await pc.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders');
     await pc.waitForTimeout(1500); await pc.evaluate(() => { location.hash = 'scan'; }); await pc.waitForSelector('#scanIn'); await pc.evaluate(() => { location.hash = 'orders'; });
-    await pc.waitForSelector('#cusLoad'); await pc.waitForTimeout(500);
-    await pc.click('#cusLoad'); await pc.waitForSelector('[data-cus-chg]');
+    await pc.waitForSelector('[data-wo-tab="cus"]'); await pc.waitForTimeout(500);
+    expect('laptops: Work orders opens on the Orders list; custom orders sit behind their button', await pc.isVisible('.wo-tw') && !(await pc.isVisible('#cusCard')));
+    await pc.click('[data-wo-tab="cus"]'); await pc.waitForSelector('[data-cus-chg]'); // the button reads the order sheet straight away
     const cc = await pc.textContent('#cusBox');
     expect('v20 app: a changed order shows Change CH1, what changed and Make new labels', /Change CH1/.test(cc) && /#9100/.test(cc) && /H 100 × W 80[\s\S]*H 104 × W 80/.test(cc) && /1 changed/.test(cc));
     expect('v20 app: the card says when to write Change and when Replacement, each with an "i"', /changed size, colour or date: write Change[\s\S]*make again: write Replacement/.test(await pc.textContent('#cusCard')) && !!(await pc.$('#cusCard [data-tip="CUSCHANGE"]')) && !!(await pc.$('#cusCard [data-tip="CUSREPL"]')));
@@ -732,7 +733,8 @@ const STEPS = [
   const wl = await p8.$$eval('#print-area .lbl-wo', (l) => l.map((e) => ({ net: e.querySelector('.wl-net').textContent, code: e.querySelector('.wl-code').textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path') })));
   expect('work order: 2 labels, one per net: size + colour, barcode, code and date (day first, DDMMYY)', wl.length === 2 && wl[0].net === '210x120 BLACK' && /^WOMQD001-01\/2\d{6}$/.test(wl[0].code) && wl[0].bars && wl[0].code.slice(-6) === (() => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return p(d.getDate()) + p(d.getMonth() + 1) + String(d.getFullYear()).slice(2); })() && (await p8.getAttribute('#print-area', 'class')) === 'lbl-S');
   // one order with many sizes (v14): paste a list, it becomes the lines of ONE order, for an FBA shipment
-  await p8.click('.wo-paste summary'); await p8.fill('#woPaste', '210x120 Grey 3, 205x90 BRW 4\nnonsense 5'); await p8.click('#woCheck');
+  expect('after making an order the Orders list shows, with the new order open', await p8.isVisible('.wo-tw') && await p8.isVisible('#woDetail') && !(await p8.isVisible('#woNew')));
+  await p8.click('[data-wo-tab="new"]'); await p8.click('.wo-paste summary'); await p8.fill('#woPaste', '210x120 Grey 3, 205x90 BRW 4\nnonsense 5'); await p8.click('#woCheck');
   expect('paste a list: 2 lines added to the order, 1 left out', /2 lines added/.test(await p8.textContent('#woPrev')) && /1 line cannot be read/.test(await p8.textContent('#woPrev')) && (await p8.$$('.wo-lines [data-wo-rm]')).length === 2);
   expect('one order, all the labels', (await p8.textContent('#woMakeB')) === 'Make 1 order and print 7 labels');
   await p8.selectOption('#woPur', 'FBA');
@@ -781,7 +783,7 @@ const STEPS = [
   await scan8(C2); await p8.click('[data-wo-prob]'); await p8.click('[data-wo-rej]'); await p8.click('[data-why="Torn or damaged"]');
   w8 = await S8();
   expect('rejected: the order is done (1 on the rack, 1 rejected)', w8.wo.orders.WOMQD001.nets[2].st === 'rejected' && w8.wo.orders.WOMQD001.state === 'done');
-  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woNew');
+  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woTabs');
   await p8.click('[data-wo-f="all"]'); await p8.click('[data-wo-open="WOMQD001"]');
   await p8.click('[data-wo-rp="2"]');
   expect('reprint: a new label -R2, Small only (no size question)', /WOMQD001-02\/2-R2/.test(await p8.textContent('#print-area')) && (await p8.getAttribute('#print-area', 'class')) === 'lbl-S' && !(await p8.$('#lblAsk')));
@@ -809,7 +811,7 @@ const STEPS = [
   await scan8(F1); await p8.click('[data-wo]');
   w8 = await S8();
   expect('Shipped: the net is closed, stock unchanged', w8.wo.orders.WOMQD002.nets[1].st === 'shipped' && w8.stock[GN8] === 1);
-  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woNew'); await p8.click('[data-wo-open="WOMQD002"]');
+  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woTabs'); await p8.click('[data-wo-tab="list"]'); await p8.click('[data-wo-open="WOMQD002"]');
   expect('order: readiness per size (2 of 7 ready) and where it goes', /2 of 7 nets ready/.test(await p8.textContent('.wo-ready')) && (await p8.$$('.wo-per tbody tr')).length === 2 && /Goes to FBA FBA15TEST/.test(await p8.textContent('#woDetail')));
   await p8.click('#woDestB'); await p8.fill('#woDR', 'FBA16NEW'); await p8.fill('#woDN', 'Moved to next truck'); await p8.click('#woDGo'); await p8.waitForSelector('#woDetail:not([hidden])');
   w8 = await S8();
@@ -856,7 +858,7 @@ const STEPS = [
   expect('check from the Rack map: typing a whole size shows the colours', (await p8.$$('#chkPick [data-chk-net]')).length === 3);
   await p8.click('#chk [data-popx]');
   // delete work orders (owner 23 Nov 2026, v13): see what is in them, a reason, racked nets off stock
-  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woNew'); await p8.click('[data-wo-f="all"]');
+  await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woTabs'); await p8.click('[data-wo-f="all"]');
   const st8 = (await S8()).stock[WN] || 0;
   await p8.check('[data-wo-tick="WOMQD001"]'); await p8.click('#woDelSel');
   const dtx = await p8.textContent('.wo-delc');
@@ -900,7 +902,7 @@ const STEPS = [
       custom: { cw: 1, subs: [{ src: 'Website Orders', id: '#6300', key: '6300', off: 0, n0: 1, rep: 0, ship: 'Mon, 7 December, 2026', rows: [440], top: 2, ch: 1, chs: { 6300002: 1 }, nos: { 6300002: 1 }, old: { 6300001: '6300002' } }] } } },
     left: [{ id: 'LO001', net: WIN, from: '#6000', code: '6000001', made: '2026-12-05T10:00:00.000Z', place: 'AL-C1-R1', note: '' }] };
   await p9.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(cs9));
-  await p9.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await p9.waitForSelector('#woNew');
+  await p9.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await p9.waitForSelector('#woTabs');
   const S9 = () => p9.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
   expect('custom order in the list: customer order number and its sizes', /Custom #6128/.test(await p9.textContent('.wo-tbl')));
   await p9.click('[data-wo-open="C6128"]'); await p9.click('#woPrAll');
@@ -931,7 +933,7 @@ const STEPS = [
   expect('an unknown custom number is not a net', /not a net on this phone/.test(await scan9('9999999001')));
   expect('custom order pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   // version 18: one CW work order holds many customer orders
-  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woTabs');
   expect('CW001 in the list: customer orders, doors and windows counted', /Custom · 3 customer orders · 1 door, 3 windows/.test(await p9.textContent('.wo-tbl')));
   await p9.click('[data-wo-open="CW001"]');
   const cwRows = await p9.$$eval('.wo-nets tbody tr td:first-child code', (l) => l.map((e) => e.textContent));
@@ -950,7 +952,7 @@ const STEPS = [
   await p9.click('[data-wo]');
   expect('the scan is saved with the barcode', (await S9()).log.some((e) => e.type === 'WOSTEP' && e.code === '40311111112222222003' && e.act === 'RECV') && (await S9()).wo.orders.CW001.nets[4].st === 'recv');
   // a customer cancels one net: a manager takes it out
-  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woTabs');
   await p9.click('[data-wo-open="CW001"]');
   await p9.click('[data-wo-out="2"]');
   expect('take out asks why and says the order goes from 4 to 3', /goes from 4 to 3 nets/.test(await p9.textContent('#woFix')));
@@ -973,7 +975,7 @@ const STEPS = [
   expect('the old label message has an "i" that says what to do', !!(await p9.$('#fb [data-tip="CUSOLD"]')));
   await scan9('6300002');
   expect('the CH1 label scans as that net', /#6300 · net 1\/1/.test(await p9.textContent('.wo-code')));
-  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woNew');
+  await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woTabs');
   // team 6 Dec 2026: the date and the roll size were cut off at the label edges: on paper they sit at least 2 mm in from the sides
   await p9.click('.wo-idl[data-wo-open="CW001"]'); await p9.click('#woPrAll');
   await p9.emulateMedia({ media: 'print' });
@@ -1021,7 +1023,7 @@ const STEPS = [
     const r = new Z.MultiFormatReader(); r.setHints(hints);
     try { return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText(); } catch (e) { return ''; }
   }, { W: pg.W, H: pg.H, bits: Array.from(pg.bits), k });
-  await pp.goto(base + '#orders'); await pp.waitForSelector('#woNew'); await pp.waitForFunction(() => !!window.ZXing);
+  await pp.goto(base + '#orders'); await pp.waitForSelector('#woTabs'); await pp.click('[data-wo-tab="new"]'); await pp.waitForFunction(() => !!window.ZXing);
   await pp.fill('#woSize', '210x120'); await pp.selectOption('#woCol', 'Black'); await pp.fill('#woQty', '3'); await pp.click('#woMakeB');
   await pp.waitForSelector('#pdfAsk');
   expect('phone: work order labels offer a PDF at the exact size (Small 50 x 25 mm), no size question', !(await pp.$('#lblAsk')) && /3 labels · Small 50 × 25 mm/.test(await pp.textContent('#pdfAsk h3')));
@@ -1049,6 +1051,54 @@ const STEPS = [
   await pp.click('#pH'); await pp.waitForFunction(() => window.__printed === 2);
   expect('A4 lists print straight, no PDF question', !(await pp.$('#pdfAsk')) && (await pp.evaluate(() => window.__printed)) === 2);
   await phone.close(); srv.close();
+
+  // ---- laptops (owner 6 Dec 2026): managers on a small laptop never scroll sideways or hunt for the main button ----
+  for (const [LW, LH] of [[1280, 720], [1366, 768]]) {
+    const lp = await browser.newPage({ viewport: { width: LW, height: LH } });
+    lp.on('pageerror', (e) => errors.push(e.message));
+    await lp.route(/google|googleapis|gstatic/, (r) => r.abort());
+    const ls = JSON.parse(JSON.stringify(STATE)); ls.batches = {}; ls.auth = { t: 'x', exp: Date.now() + 864e5, id: 'EMP-00', name: 'Owner', level: 'Owner' };
+    ls.stock = {}; ['DN-185x80-BK', 'DN-200x100-BR', 'DN-210x100-GR'].forEach((id, i) => { ls.stock[id] = i; });
+    await lp.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(ls));
+    await lp.goto('file://' + path.join(__dirname, '..', 'index.html') + '#orders'); await lp.waitForSelector('#woNew');
+    for (const [l, pur] of [['210x100 Black 25\n210x105 Grey 16\n220x120 Brown 10', 'FBA'], ['205x90 Brown 12', 'Rack'], ['240x150 Grey 3\n215x95 Black 5', 'Bulk']]) {
+      if (!(await lp.isVisible('#woNew'))) await lp.click('[data-wo-tab="new"]');
+      await lp.click('.wo-paste summary'); await lp.fill('#woPaste', l); await lp.click('#woCheck'); await lp.selectOption('#woPur', pur);
+      if (pur !== 'Rack') await lp.fill('#woRef', 'FBA15LONGSHIPMENTID');
+      await lp.fill('#woNote', 'A long comment for the whole order so the column has to wrap'); await lp.click('#woMakeB');
+      await lp.waitForSelector('#woDetail:not([hidden])'); // made: the list shows with the new order open
+    }
+    await lp.waitForTimeout(300); // the last order's print step has saved
+    await Promise.all([lp.waitForEvent('load'), lp.evaluate(() => { const s = JSON.parse(localStorage.getItem('armorx-inv-v1')); Object.values(s.wo.orders.WOMQD001.nets).forEach((n, k) => { if (n) { n.step = k % 6; n.st = k % 2 ? 'recv' : 'wait'; } }); localStorage.setItem('armorx-inv-v1', JSON.stringify(s)); location.hash = 'dashboard'; location.reload(); })]); // wait for the reload, not the old page
+    await lp.waitForSelector('#app h2');
+    const fit = () => lp.evaluate(() => ({ doc: document.documentElement.scrollWidth, top: document.querySelector('header.top').offsetHeight,
+      wide: [...document.querySelectorAll('#app *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 4 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && getComputedStyle(e).overflowX !== 'visible').map((e) => (e.id || e.className || e.tagName) + ' ' + e.clientWidth + '/' + e.scrollWidth) }));
+    const bad = [];
+    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'production', 'stock', 'racks', 'refill', 'help', 'print', 'log', 'people', 'settings']) {
+      await lp.evaluate((h) => { location.hash = h; }, pg); await lp.waitForTimeout(150);
+      const m = await fit();
+      if (m.doc > LW || m.wide.length || m.top > 70) bad.push(pg + ' (page ' + m.doc + ' px, top bar ' + m.top + ' px' + (m.wide.length ? ', ' + m.wide.join(', ') : '') + ')');
+    }
+    expect(LW + 'x' + LH + ': every manager page fits the screen: no sideways scrolling, top bar in one row' + (bad.length ? ': ' + bad.join('; ') : ''), !bad.length);
+    await lp.evaluate(() => { location.hash = 'orders'; }); await lp.waitForTimeout(300);
+    await lp.waitForSelector('.wo-tw');
+    const ord = await lp.evaluate((W) => ({ list: Math.round(document.querySelector('.wo-tw').getBoundingClientRect().top), act: [...document.querySelectorAll('[data-wo-print]')].every((b) => b.getBoundingClientRect().right <= W) }), LW);
+    expect(LW + ': Work orders opens on the Orders list (on the first screen) and every Print labels button is on screen', (await lp.isVisible('.wo-tw')) && ord.list < LH && ord.act && (await lp.$$('[data-wo-print]')).length === 3);
+    await lp.click('.wo-idl[data-wo-open="WOMQD001"]'); await lp.waitForTimeout(700);
+    const det = await lp.evaluate(() => { const b = document.getElementById('woPrAll').getBoundingClientRect(), t = document.querySelector('header.top').offsetHeight; return { top: b.top, bottom: b.bottom, t }; });
+    expect(LW + ': an opened order shows Print all labels below the top bar, and folds its 51 nets', det.top >= det.t && det.bottom <= LH && !!(await lp.$('#woAll')) && !(await lp.$('.wo-nets')));
+    await lp.mouse.wheel(0, 700); await lp.waitForTimeout(300);
+    const det2 = await lp.evaluate(() => { const b = document.getElementById('woPrAll').getBoundingClientRect(); return b.top >= document.querySelector('header.top').offsetHeight - 1 && b.bottom <= innerHeight; });
+    expect(LW + ': scrolling down the order, its buttons stay on screen', det2);
+    await lp.evaluate(() => { location.hash = 'pick'; }); await lp.waitForSelector('#pIn');
+    await lp.fill('#pIn', 'MQDR-210x100-BK\t2\n200x100 Brown 1\n185x80 Black 40\nMQD-220x120-BRW 2\n230x140 Grey 3'); await lp.click('#pGo'); await lp.waitForSelector('#pFin');
+    const fin = await lp.evaluate(() => { const b = document.getElementById('pFin').getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0; });
+    expect(LW + ': pick list with short lines: Final is on screen without scrolling', fin && (await lp.evaluate(() => document.documentElement.scrollHeight)) > LH);
+    await lp.click('#tMore'); await lp.waitForSelector('#tMoreP:not([hidden])');
+    expect(LW + ': More opens the other pages and Sign out', /Scan log[\s\S]*Settings[\s\S]*Sign out/.test(await lp.textContent('#tMoreP')));
+    await lp.close();
+  }
+
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 
   await browser.close();
