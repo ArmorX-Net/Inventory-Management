@@ -3677,7 +3677,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '20.3', newV = null, lastTouch = Date.now();
+  var APP_V = '21.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
