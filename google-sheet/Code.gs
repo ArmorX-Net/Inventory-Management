@@ -67,7 +67,7 @@
 //   it sent; both must agree. "Make new labels" (cuschange) gives the changed nets new barcodes (never used before) and CH1, CH2 on
 //   the label; the old labels stop working. Left-over custom nets (WOLEFT, Manager): kept with where they sit, or scrapped; a
 //   kept one that fits a new custom order (same or 1-2 inches bigger) is offered when sending and can be used for it.
-var VERSION = 20;
+var VERSION = 21;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -1439,7 +1439,8 @@ function cusCheck_(o, sent, chg) { // what production needs from one order, and 
     if (h == null || w == null || !h || !w) bad.push('Size is not a number: ' + (l.h || '?') + ' x ' + (l.w || '?') + at + '.');
     if (!u) bad.push('Unit must be CM or IN, not "' + (l.unit || 'empty') + '"' + at + '.');
     if (t && (t === 'D' ? CUS_DOOR : CUS_WIN).indexOf(col) < 0) bad.push((t === 'D' ? 'A door net is Black, Brown or Grey' : 'A window net is Black, Grey, Cream or White') + ', not "' + (l.col || 'empty') + '"' + at + '.');
-    if (t === 'D' && h != null && w != null && h <= w) bad.push('Door is wider than it is high: height ' + l.h + ', width ' + l.w + at + '. Height comes first, then width.');
+    if (t === 'D' && h != null && w != null && h < w) { var sw = h; h = w; w = sw; } // a door is always higher than wide: the bigger number is the height (owner 7 Dec 2026)
+    if (t === 'D' && h != null && w != null && h === w) bad.push('A door is higher than it is wide, but height and width are both ' + l.h + at + '.');
     if (!(q >= 1 && q === Math.round(q))) bad.push('Unit Qty must be a whole number' + at + '.');
     var vel = cusNum_(l.vel); if (t === 'W' && !vel) bad.push('Velcro roll size missing' + at + '.');
     if (t === 'D' && royal === false && /royal/i.test(o.note) && !/classic/i.test(o.note)) royal = true;
@@ -1561,13 +1562,15 @@ function cusSentOf_(W, src, id, row) { // the CW order that holds this customer 
   return mine || hit;
 }
 function cusNo_(sb, code) { return sb.nos && sb.nos[code] ? Number(sb.nos[code]) : Number(String(code).slice(-3)) - (sb.off || 0); } // net number on the label (1/2)
+// the same net whichever way round height and width are written (owner 7 Dec 2026): a window 3x2 = 2x3, a door's bigger number is its height
+function cusSame_(id) { var c = cusNet_(id); if (!c) return String(id); var a = Number(c.h), b = Number(c.w), lo = Math.min(a, b), hi = Math.max(a, b); return [c.door ? 'D' : 'W', hi, lo, c.unit, c.col, Number(c.vel) || 0, c.royal ? 'R' : 'C'].join('|'); }
 function cusDiff_(c, was) { // the sheet now (c) against the nets the app has for that customer order
   var W = woLoad_(), app = [], sh = [], d = { cw: was.cw, ch: (was.sub.ch || 0) + 1, changed: [], added: [], fewer: 0, ship: null, problems: [], diff: false };
   (W.byOrder[was.cw] || []).forEach(function (i) { var r = W.r[i], code = String(r[0]); if (code.length === String(was.sub.key).length + 3 && code.indexOf(was.sub.key) === 0) app.push({ i: i, code: code, no: cusNo_(was.sub, code), net: String(r[3]), st: String(r[5]) }); });
   app.sort(function (a, b) { return a.no - b.no; });
   c.lines.forEach(function (l) { for (var q = 0; q < l.qty; q++) sh.push(cusNetId_(l)); });
   var left = app.slice(), rest = [];
-  sh.forEach(function (id) { for (var j = 0; j < left.length; j++) if (left[j].net === id) { left.splice(j, 1); return; } rest.push(id); });
+  sh.forEach(function (id) { for (var j = 0; j < left.length; j++) if (cusSame_(left[j].net) === cusSame_(id)) { left.splice(j, 1); return; } rest.push(id); });
   left.forEach(function (a, j) { if (j < rest.length) d.changed.push({ code: a.code, no: a.no, was: a.net, now: rest[j], st: a.st }); });
   d.added = rest.slice(left.length); d.fewer = Math.max(0, left.length - rest.length);
   if (String(c.ship || '').trim() !== String(was.sub.ship || '').trim()) d.ship = { was: was.sub.ship || '', now: c.ship || '' };

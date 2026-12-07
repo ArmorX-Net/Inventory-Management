@@ -72,7 +72,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 20 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 21 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -130,7 +130,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 20', state().v === 20);
+expect('doGet says version 21', state().v === 21);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -375,7 +375,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 20 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 21 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -562,7 +562,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9001', 'Secret Customer', '9999999999', 'Door', '210', '95', 'CM', 'BLACK', '1', '1', '6230', 'Magnetic Door Mosquito Net (Classic)', 'Ready']);
   web.data.push(['02/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '#9002', 'Secret Customer', '', 'Window', '116', '112', 'CM', 'GREY', '2', '3', '4690', 'Grey', 'Ready']);
   web.data.push(['', '', '', '', '', '', 'Window', '90', '70', 'cm', 'GREY', '1', '', '3330']);
-  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9003', 'Secret Customer', '', 'Door', '90', '200', 'CM', 'GREY', '1', '1', '', '', 'Ready']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9003', 'Secret Customer', '', 'Door', '150', '150', 'CM', 'GREY', '1', '1', '', '', 'Ready']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9004', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Hold']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9005', 'Secret Customer', '', '', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Ready']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9006', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', '']);
@@ -588,7 +588,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v17: sorted by shipment date (2 Dec first)', cl.orders[0].ship.indexOf('2 December') >= 0);
   expect('v17: a window order with 2 sizes: units, velcro and quantities read', cOf('#9002').problems.length === 0 && cOf('#9002').total === 3 && cOf('#9002').lines[1].unit === 'CM' && cOf('#9002').lines[0].vel === '4690');
   expect('v17: the Amazon tab: every row is a window, the order number is its digits', cOf('403-1234567-7654321') && cOf('403-1234567-7654321').key === '40312345677654321' && !cOf('403-1234567-7654321').lines[0].door && !cOf('403-1234567-7654321').problems.length);
-  expect('v17: a door wider than high is stopped', /wider than it is high/.test(cOf('#9003').problems.join()));
+  expect('v21: a door as high as wide is stopped', /higher than it is wide/.test(cOf('#9003').problems.join()));
   expect('v17: no product type is stopped', /Product type/.test(cOf('#9005').problems.join()));
   expect('v17: unit FT is stopped', /CM or IN/.test(cOf('402-1111111-2222222').problems.join()));
   expect('v17: a Royal door is marked Royal, no velcro on doors', cOf('#9007').lines[0].royal && cOf('#9007').lines[0].col === 'BROWN' && !cOf('#9001').lines[0].royal && cOf('#9001').lines[0].vel === '');
@@ -597,7 +597,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v17: a worker cannot send to production', !r.ok);
   r = call({ action: 'cussend', t: T.token, req: 'CQ-1', pick: [pk('#9001'), pk('#9002'), pk('403-1234567-7654321'), pk('#9003')] });
   const cord = (id) => get(T.token).wo.orders.find((o) => o.id === id);
-  expect('v18: sent together: ONE custom work order CW001 with every customer order inside', r.ok && r.orders.map((o) => o.id).join() === 'CW001' && r.refused.length === 1 && /wider/.test(r.refused[0].why));
+  expect('v18: sent together: ONE custom work order CW001 with every customer order inside', r.ok && r.orders.map((o) => o.id).join() === 'CW001' && r.refused.length === 1 && /higher than it is wide/.test(r.refused[0].why));
   const cw = cord('CW001');
   expect('v18: CW001 holds 3 customer orders, 1 door and 4 windows, purpose Custom', cw.purpose === 'Custom' && cw.qty === 5 && cw.custom.subs.length === 3 && /3 customer orders · 1 door, 4 windows/.test(cw.note));
   expect('v18: each net keeps its own barcode (order number + net number) and its customer order', cw.nets.map((n) => n[13]).join() === '9001001,9002001,9002002,9002003,40312345677654321001' && cw.nets[2][12] === '#9002');
@@ -660,6 +660,10 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = call({ action: 'cussend', t: T.token, req: 'CQ-9100', pick: [pk('#9100')] });
   const CWC = r.orders[0].id;
   expect('v20: #9100 sent: 2 nets 9100001 and 9100002', r.ok && !!netRow('9100001') && !!netRow('9100002'));
+  web.data[r9100][7] = '50'; web.data[r9100][8] = '60'; // the same window written width first: the same net (owner 7 Dec 2026)
+  cl = cusGet(T.token);
+  expect('v21: a window written the other way round (50x60 for 60x50) is not a change', !cOf('#9100'));
+  web.data[r9100][7] = '60'; web.data[r9100][8] = '50';
   as(WK, [{ id: 'ch-r1', type: 'WOSTEP', code: '9100001', act: 'RECV', from: [0, 'wait'], t: at(118) }]);
   web.data[r9100 - 1][7] = '104'; // the customer changed the height of net 1; Production still says Ready
   cl = cusGet(T.token);
@@ -699,6 +703,8 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v20: a left-over up to 2 inches bigger is offered (trim), a smaller order is not offered it twice', cOf('#9101').left.length === 1 && cOf('#9101').left[0].lo === 'LO001' && !cOf('#9101').left[0].exact && cOf('#9101').left[0].place === 'AL-C1-R1' && cOf('#9102').left.length === 0);
   r = call({ action: 'cussend', t: T.token, req: 'CQ-9101', pick: [Object.assign(pk('#9101'), { lo: ['LO001'] })] });
   expect('v20: used for #9101: that net starts at Cutting to trim, the left-over is used', r.ok && /Left-over LO001.*trim/.test(netRow('9101001')[17]) && sheets['Left-overs'].data[1][7] === 'used' && sheets['Left-overs'].data[1][10] === '9101001' && get(T.token).wo.left.length === 0);
+  expect('v21: a door written width first (90 x 200) is read as height 200, width 90', (() => { const c = ctx.cusCheck_({ tab: 'x', row: 2, raw: '#1', ship: '', status: '', note: '', tq: '', lines: [{ row: 2, h: '90', w: '200', unit: 'CM', col: 'GREY', qty: '1', vel: '', type: 'Door' }] }, {}); return !c.problems.length && c.lines[0].h === '200' && c.lines[0].w === '90'; })());
+  expect('v21: same net either way round, a real number change is still a change', ctx.cusSame_('CU-W-60x50-CM-BLACK-2500-C') === ctx.cusSame_('CU-W-50x60-CM-BLACK-2500-C') && ctx.cusSame_('CU-D-200x90-CM-GREY-0-C') === ctx.cusSame_('CU-D-90x200-CM-GREY-0-C') && ctx.cusSame_('CU-D-200x90-CM-GREY-0-C') !== ctx.cusSame_('CU-D-192x90-CM-GREY-0-C'));
   expect('v20: exactly the size: straight to Ready to ship', (() => { const f = ctx.loFits_(LON, LON); return f === 2; })());
   // a version 17 pilot order (one customer order per work order) still scans and tracks
   const W17 = sheets['Work orders'];
