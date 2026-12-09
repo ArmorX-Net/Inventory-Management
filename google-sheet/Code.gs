@@ -67,7 +67,7 @@
 //   it sent; both must agree. "Make new labels" (cuschange) gives the changed nets new barcodes (never used before) and CH1, CH2 on
 //   the label; the old labels stop working. Left-over custom nets (WOLEFT, Manager): kept with where they sit, or scrapped; a
 //   kept one that fits a new custom order (same or 1-2 inches bigger) is offered when sending and can be used for it.
-var VERSION = 21;
+var VERSION = 22;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -149,10 +149,14 @@ function sheet_(name) {
   if (!sh) { setup(); sh = ss.getSheetByName(name); }
   if (!HDR_OK_[name] && TABS[name] && sh.getLastRow() > 0 && sh.getLastColumn() < TABS[name].length) // a newer version added columns: add their titles
     sh.getRange(1, 1, 1, TABS[name].length).setValues([TABS[name]]).setFontWeight('bold');
+  if (!HDR_OK_[name] && TEXT_COLS_[name] && sh.getMaxRows) txt_(sh, name, 1, sh.getMaxRows());
   HDR_OK_[name] = true;
   return sh;
 }
 var HDR_OK_ = {};
+// columns that hold net barcodes: kept as plain text, so a code such as 000002001 keeps its zeros (Google Sheets turns digits into a number) (version 22)
+var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11] };
+function txt_(sh, name, row, n) { (TEXT_COLS_[name] || []).forEach(function (c) { if (n > 0) sh.getRange(row, c, n, 1).setNumberFormat('@'); }); }
 function rows_(name) {
   var sh = sheet_(name), n = sh.getLastRow();
   return n < 2 ? [] : sh.getRange(2, 1, n - 1, TABS[name].length).getValues();
@@ -795,10 +799,23 @@ function ensureRows_(sh, last) { if (sh.getMaxRows && sh.getMaxRows() < last) sh
 function woLoad_() {
   if (WO_) return WO_;
   var r = rows_('WO nets'), o = rows_('Work orders'), idx = {}, byOrder = {}, oidx = {};
+  var dirty = woZeros_(r, o);
   r.forEach(function (x, i) { if (!x[0]) return; idx[x[0]] = i; (byOrder[x[1]] = byOrder[x[1]] || []).push(i); });
   o.forEach(function (x, i) { if (x[0]) oidx[x[0]] = i; });
-  WO_ = { r: r, n0: r.length, idx: idx, byOrder: byOrder, dirty: {}, o: o, o0: o.length, oidx: oidx, odirty: {}, prod: [], daily: null, ddirty: {}, undone: [], oupd: {} };
+  WO_ = { r: r, n0: r.length, idx: idx, byOrder: byOrder, dirty: dirty, o: o, o0: o.length, oidx: oidx, odirty: {}, prod: [], daily: null, ddirty: {}, undone: [], oupd: {} };
   return WO_;
+}
+// a custom net whose order number starts with 0 (S00033, INV ...: the app gives 000002) was saved before version 22 as a number (2001):
+// give it its zeros back (000002001, the barcode on its label); the row is written again as text
+function woZeros_(r, o) {
+  var keys = {}, dirty = {};
+  o.forEach(function (x) { if (String(x[13]) !== 'Custom' || !x[20]) return; var c; try { c = JSON.parse(x[20]); } catch (e) { return; }
+    (c.subs || [c]).forEach(function (sb) { if (/^0/.test(String(sb.key || ''))) (keys[x[0]] = keys[x[0]] || []).push(String(sb.key)); }); });
+  r.forEach(function (x, i) {
+    var s = String(x[0]), ks = keys[x[1]]; if (!ks || !/^\d+$/.test(s)) return;
+    ks.forEach(function (k) { var full = k + pad_(Number(s.slice(-3)), 3); if (full !== s && full.length === k.length + 3 && Number(full) === Number(s)) { x[0] = full; dirty[i] = 1; } });
+  });
+  return dirty;
 }
 function writeRows_(name, rows, dirty, width) { // write the changed rows back, joined into blocks of rows next to each other
   var sh = sheet_(name), ks = Object.keys(dirty).map(Number).sort(function (a, b) { return a - b; });
@@ -806,6 +823,7 @@ function writeRows_(name, rows, dirty, width) { // write the changed rows back, 
   ensureRows_(sh, ks[ks.length - 1] + 2);
   for (var i = 0; i < ks.length;) {
     var j = i; while (j + 1 < ks.length && ks[j + 1] === ks[j] + 1) j++;
+    txt_(sh, name, ks[i] + 2, j - i + 1);
     sh.getRange(ks[i] + 2, 1, j - i + 1, width).setValues(rows.slice(ks[i], ks[j] + 1));
     i = j + 1;
   }
@@ -818,7 +836,7 @@ function woFlush_() {
   if (W.daily) writeRows_('Production daily', W.daily.rows, W.ddirty, WO_D);
   var P = sheet_('Production');
   if (W.undone.length) { var ur = P.getLastRow(); W.undone.forEach(function (u) { if (u.row <= ur) P.getRange(u.row, WO_P).setValue(u.t); }); }
-  if (W.prod.length) { var last = P.getLastRow(); ensureRows_(P, last + 1 + W.prod.length); P.getRange(last + 1, 1, W.prod.length, WO_P).setValues(W.prod); }
+  if (W.prod.length) { var last = P.getLastRow(); ensureRows_(P, last + 1 + W.prod.length); txt_(P, 'Production', last + 1, W.prod.length); P.getRange(last + 1, 1, W.prod.length, WO_P).setValues(W.prod); }
   WO_ = null;
   if (W.cus && W.cus.length) cusWrite_(W.cus);
 }
@@ -1193,7 +1211,7 @@ function woDelete_(ev, me, t, station) {
 function rewrite_(name, rows, width) { // replace every row under the titles
   var sh = sheet_(name), n = sh.getLastRow();
   if (n > 1) sh.getRange(2, 1, n - 1, width).clearContent();
-  if (rows.length) { ensureRows_(sh, rows.length + 1); sh.getRange(2, 1, rows.length, width).setValues(rows.map(function (r) { var o = r.slice(0, width); while (o.length < width) o.push(''); return o; })); }
+  if (rows.length) { ensureRows_(sh, rows.length + 1); txt_(sh, name, 2, rows.length); sh.getRange(2, 1, rows.length, width).setValues(rows.map(function (r) { var o = r.slice(0, width); while (o.length < width) o.push(''); return o; })); }
 }
 // make orders (manager, or label printing today). Each order gets the next number; one row per net, all written at once.
 // An order is { lines: [{ net, qty }], purpose, ref, note, due } (version 14), or one line { net, qty } as before.
@@ -1304,10 +1322,10 @@ function woArchive_(t) {
   W.r.forEach(function (r) { if (!r[0]) return; (old[r[1]] ? move : keep).push(r); });
   WO_ = null;
   if (!move.length) return;
-  var D = sheet_('WO nets done'), dl = D.getLastRow(); ensureRows_(D, dl + 1 + move.length); D.getRange(dl + 1, 1, move.length, WO_N).setValues(move);
+  var D = sheet_('WO nets done'), dl = D.getLastRow(); ensureRows_(D, dl + 1 + move.length); txt_(D, 'WO nets done', dl + 1, move.length); D.getRange(dl + 1, 1, move.length, WO_N).setValues(move);
   var sh = sheet_('WO nets'), n = sh.getLastRow();
   if (n > 1) sh.getRange(2, 1, n - 1, WO_N).clearContent();
-  if (keep.length) sh.getRange(2, 1, keep.length, WO_N).setValues(keep);
+  if (keep.length) { txt_(sh, 'WO nets', 2, keep.length); sh.getRange(2, 1, keep.length, WO_N).setValues(keep); }
 }
 
 // ---------- custom size orders (version 17, pilot) ----------
@@ -1432,12 +1450,12 @@ function cusCheck_(o, sent, chg) { // what production needs from one order, and 
   if (!o.lines.length) bad.push('No size in this order.');
   o.lines.forEach(function (l) {
     var at = ' (row ' + l.row + ')', h = cusNum_(l.h), w = cusNum_(l.w), q = cusNum_(l.qty), u = l.unit.toUpperCase().replace(/[^A-Z]/g, '');
-    u = /^(IN|INCH|INCHES)$/.test(u) ? 'IN' : u === 'CM' ? 'CM' : u === 'MM' ? 'MM' : '';
+    u = /^(IN|INCH|INCHES)$/.test(u) ? 'IN' : /^(FT|FEET|FOOT|FEETS)$/.test(u) ? 'FT' : u === 'CM' ? 'CM' : u === 'MM' ? 'MM' : ''; // feet go to production as written (owner 9 Dec 2026)
     var t = /door/i.test(l.type) ? 'D' : /window|exhaust/i.test(l.type) ? 'W' : !l.type && /^\d{17}$/.test(k.key) ? 'W' : ''; // Amazon orders are never doors
     var raw = l.col.toUpperCase().replace(/\s+/g, ' ').trim(), royal = /ROYAL/.test(raw), col = raw.replace(/ROYAL|CLASSIC|PREMIUM/g, '').trim().replace('GRAY', 'GREY');
     if (!t) bad.push('Product type is not Door or Window' + at + '.');
     if (h == null || w == null || !h || !w) bad.push('Size is not a number: ' + (l.h || '?') + ' x ' + (l.w || '?') + at + '.');
-    if (!u) bad.push('Unit must be CM or IN, not "' + (l.unit || 'empty') + '"' + at + '.');
+    if (!u) bad.push('Unit must be CM, IN or FT, not "' + (l.unit || 'empty') + '"' + at + '.');
     if (t && (t === 'D' ? CUS_DOOR : CUS_WIN).indexOf(col) < 0) bad.push((t === 'D' ? 'A door net is Black, Brown or Grey' : 'A window net is Black, Grey, Cream or White') + ', not "' + (l.col || 'empty') + '"' + at + '.');
     if (t === 'D' && h != null && w != null && h < w) { var sw = h; h = w; w = sw; } // a door is always higher than wide: the bigger number is the height (owner 7 Dec 2026)
     if (t === 'D' && h != null && w != null && h === w) bad.push('A door is higher than it is wide, but height and width are both ' + l.h + at + '.');
@@ -1637,7 +1655,7 @@ function cusOldOf_(code) { // an old label of a changed net: { code: the label t
 function loRows_() { return rows_('Left-overs'); }
 function loList_() { return loRows_().filter(function (r) { return r[0] && String(r[7]) === 'kept'; }).map(function (r) { return { id: String(r[0]), net: String(r[1]), from: String(r[3]), code: String(r[4]), made: iso_(r[5]), place: String(r[6] || ''), note: String(r[11] || '') }; }); }
 function loKept_() { return loList_(); }
-function loCm_(v, unit) { return Number(v) * (unit === 'IN' ? 2.54 : unit === 'MM' ? 0.1 : 1); }
+function loCm_(v, unit) { return Number(v) * (unit === 'IN' ? 2.54 : unit === 'FT' ? 30.48 : unit === 'MM' ? 0.1 : 1); }
 // a kept left-over fits a needed net: same door or window, same colour, the same size or up to 2 inches (5.1 cm) bigger each way
 function loFits_(have, need) {
   var a = cusNet_(have), b = cusNet_(need); if (!a || !b || a.door !== b.door || a.col !== b.col) return 0;
