@@ -8,11 +8,14 @@ const vm = require('vm');
 // ---- a tiny in-memory SpreadsheetApp: just what Code.gs uses ----
 function makeSheet(name) {
   const data = []; // rows of values, row 1 = header
+  // like Google Sheets: text made only of digits becomes a number (its leading zeros are lost), unless the column is plain text ('@')
+  const text = new Set(), conv = (v, col) => (typeof v === 'string' && /^\d{1,15}$/.test(v) && !text.has(col) ? Number(v) : v);
   const sh = {
-    name, data,
+    name, data, text,
     getLastRow: () => { let k = data.length; while (k > 0 && (data[k - 1] || []).every((v) => v === '' || v == null)) k--; return k; }, // like Sheets: last row with content
+    getMaxRows: () => 100000,
     getLastColumn: () => data.reduce((a, r) => Math.max(a, r.length), 0),
-    appendRow: (row) => { data.length = sh.getLastRow(); data.push(row.slice()); },
+    appendRow: (row) => { data.length = sh.getLastRow(); data.push(row.map((v, j) => conv(v, j + 1))); },
     deleteRow: (n) => { data.splice(n - 1, 1); },
     setFrozenRows: () => {},
     setName: (n) => { delete sheets[sh.name]; sh.name = n; sheets[n] = sh; },
@@ -21,7 +24,8 @@ function makeSheet(name) {
       const rng = {
         getValues: () => { const out = []; for (let i = 0; i < nr; i++) { const row = data[r - 1 + i] || []; const o = []; for (let j = 0; j < nc; j++) o.push(row[c - 1 + j] === undefined ? '' : row[c - 1 + j]); out.push(o); } return out; },
         getDisplayValues: () => rng.getValues().map((row) => row.map((v) => (v == null ? '' : String(v)))),
-        setValues: (v) => { for (let i = 0; i < nr; i++) { while (data.length < r + i) data.push([]); for (let j = 0; j < nc; j++) data[r - 1 + i][c - 1 + j] = v[i][j]; } return rng; },
+        setValues: (v) => { for (let i = 0; i < nr; i++) { while (data.length < r + i) data.push([]); for (let j = 0; j < nc; j++) data[r - 1 + i][c - 1 + j] = conv(v[i][j], c + j); } return rng; },
+        setNumberFormat: (f) => { for (let j = 0; j < nc; j++) if (f === '@') text.add(c + j); else text.delete(c + j); return rng; },
         setValue: (v) => rng.setValues([[v]]),
         setFontWeight: () => rng,
         clearContent: () => { for (let i = 0; i < nr; i++) { const row = data[r - 1 + i]; if (row) for (let j = 0; j < nc; j++) row[c - 1 + j] = ''; } return rng; },
@@ -72,7 +76,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 21 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 22 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -130,7 +134,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 21', state().v === 21);
+expect('doGet says version 22', state().v === 22);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -375,7 +379,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 21 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 22 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -569,7 +573,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   web.data.push(['02/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', '#9007', 'Secret Customer', '', 'Door', '200', '90', 'CM', 'Royal Brown', '1', '1', '', '', 'Ready']);
   amz.data.push(['Purchase Date', 'Shipment Date', 'Order Status', 'Order ID', 'Name', 'Phone Number', 'Custom Size\nHeight        Width', '', 'UNIT of Measure', 'Color', 'Unit Qty', 'Total Qty', ' VELCRO \nROLL \nSIZE (mm)', 'Amazon Seller Note', 'Payment Type', 'Production']);
   amz.data.push(['01/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '403-1234567-7654321', 'Secret Customer', '9999999999', '44.5', '31', 'IN', 'WHITE', '1', '1', '3500', 'White\n44.5 inch x 31 inch - 1 qty', 'Amazon Link', 'Ready']);
-  amz.data.push(['01/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '402-1111111-2222222', 'Secret Customer', '', '9', '9', 'FT', 'BLACK', '1', '1', '', 'Bird net', 'Amazon Link', 'Ready']);
+  amz.data.push(['01/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '402-1111111-2222222', 'Secret Customer', '', '9', '9', 'YD', 'BLACK', '1', '1', '', 'Bird net', 'Amazon Link', 'Ready']);
   const cusGet = (tok) => JSON.parse(ctx.doGet({ parameter: { t: tok, custom: '1' } }).text);
   r = call({ action: 'cusconfig', t: T.token, link: 'https://docs.google.com/spreadsheets/d/' + ORDER_ID + '/edit', tabs: [WEB, AMZ] });
   expect('v17: only an admin sets the order sheet', !r.ok && /admin/.test(r.error));
@@ -590,7 +594,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v17: the Amazon tab: every row is a window, the order number is its digits', cOf('403-1234567-7654321') && cOf('403-1234567-7654321').key === '40312345677654321' && !cOf('403-1234567-7654321').lines[0].door && !cOf('403-1234567-7654321').problems.length);
   expect('v21: a door as high as wide is stopped', /higher than it is wide/.test(cOf('#9003').problems.join()));
   expect('v17: no product type is stopped', /Product type/.test(cOf('#9005').problems.join()));
-  expect('v17: unit FT is stopped', /CM or IN/.test(cOf('402-1111111-2222222').problems.join()));
+  expect('v17: a unit that is not CM, IN or FT is stopped', /CM, IN or FT/.test(cOf('402-1111111-2222222').problems.join()));
   expect('v17: a Royal door is marked Royal, no velcro on doors', cOf('#9007').lines[0].royal && cOf('#9007').lines[0].col === 'BROWN' && !cOf('#9001').lines[0].royal && cOf('#9001').lines[0].vel === '');
   const pk = (id) => { const o = cOf(id); return { tab: o.tab, row: o.row, id: o.id }; };
   r = call({ action: 'cussend', t: WK, pick: [pk('#9001')] });
@@ -712,6 +716,24 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   sheets['WO nets'].data.push(['C5555-01/1', 'C5555', 1, 'CU-W-50x40-CM-WHITE-3000-C', 0, 'wait', '', '', '', 1, '', 0, '', '', '', '', '', '', '', '']);
   r = as(WK, [{ id: 'cuold', type: 'WOSTEP', code: '5555001', act: 'RECV', from: [0, 'wait'], t: at(117) }]);
   expect('v18: a pilot order from version 17 (C5555) still scans by its barcode', !r.refused.length && netRow('C5555-01/1')[5] === 'recv');
+  // ---- version 22: sizes in feet; order numbers with no digits (S00033) keep the zeros of their barcode ----
+  web.data.push(['08/12/2026', 'Wed, 9 December, 2026', 'Order Received Paid', '#9200', 'Secret Customer', '', 'Window', '2', '2', 'FT', 'BLACK', '3', '3', '2565', '', 'Ready']);
+  amz.data.push(['08/12/2026', 'Tue, 8 December, 2026', 'Order Received Paid', 'S00033\nINV/26-27/0038', 'Secret Customer', '', '76', '82', 'CM', 'WHITE', '1', '1', '3290', '', 'Amazon Link', 'Ready']);
+  cl = cusGet(T.token);
+  expect('v22: a window in feet (2 x 2 FT) goes through as written', cOf('#9200') && !cOf('#9200').problems.length && cOf('#9200').lines[0].unit === 'FT' && cOf('#9200').lines[0].h === '2');
+  expect('v22: an S order number goes through like the others', cOf('S00033') && !cOf('S00033').problems.length && cOf('S00033').key === '');
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-9200', pick: [pk('#9200'), pk('S00033')] });
+  const sNet = r.ok && r.orders[0].nets.find((n) => n[12] === 'S00033'), sCode = sNet && sNet[13];
+  expect('v22: the S order gets a number that starts with 0, kept as text in WO nets', /^0\d{8}$/.test(sCode || '') && netRow(sCode) && typeof netRow(sCode)[0] === 'string' && netRow('9200001')[3] === 'CU-W-2x2-FT-BLACK-2565-C');
+  ctx.WO_ = null; cl = cusGet(T.token);
+  expect('v22: after sending, the S order and the feet order are not flagged as different', !cOf('S00033') && !cOf('#9200'));
+  netRow(sCode)[0] = Number(sCode); // a code saved before version 22: Google Sheets made it a number and dropped the zeros
+  ctx.WO_ = null; cl = cusGet(T.token);
+  expect('v22: an old code that lost its zeros is read correctly: no false "sheet is different"', !cOf('S00033'));
+  ctx.WO_ = null;
+  r = as(WK, [{ id: 'cu-s1', type: 'WOSTEP', code: sCode, act: 'RECV', from: [0, 'wait'], t: at(130) }]);
+  expect('v22: its label (with the zeros) still scans, and the code is saved back as text', !r.refused.length && netRow(sCode) && netRow(sCode)[5] === 'recv');
+  expect('v22: feet are compared with feet for left-overs (1 ft = 30.48 cm)', ctx.loCm_(2, 'FT') === 60.96);
   sheets.Snapshots.data.splice(1); // the snapshot tests below start with no copies
 }
 
