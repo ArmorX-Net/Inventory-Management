@@ -768,3 +768,7 @@ td.wrap,th.wrap{white-space:normal}
 .lbl-amz.amz-l3 .as-items{font-size:6pt}
 .lbl-amz.amz-l4 .as-items{font-size:5.5pt;column-count:2;column-gap:1.5mm}
 .amz-tabs,.amz-switch .chips{justify-content:flex-start}
+.amz-files{margin-top:10px}
+.amz-files summary{font-weight:600;cursor:pointer}
+.amz-frow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.amz-frow>div{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}

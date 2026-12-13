@@ -74,7 +74,10 @@
 //   Pack: stickers for the parcels in the order the shipping labels were scanned, then Hand over (AMZHAND) at pickup, which marks
 //   ready custom nets Shipped. Make: window nets to make for the chosen ship dates go to production as one AW work order with labels
 //   (amzsend). In Trial the work orders, labels and hand over are the Owner's only, nothing is shipped and the order sheet is never written.
-var VERSION = 23;
+// Version 24 (13 Dec 2026): the office PC sends Unshipped only (no restricted role); the team loads any Amazon report as a file from
+//   any PC. amazonFeedWanted asks only for the reports still missing and not for one the PC said it cannot get (until the next Refresh);
+//   each report keeps who brought it (office PC or a person) and its own failure, so each tab is green on its own report.
+var VERSION = 24;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -1774,7 +1777,7 @@ var AMZ_COL = { BK: 'BLACK', WH: 'WHITE', GR: 'GREY', CR: 'CREAM', YW: 'YELLOW' 
 function amzProp_(k, d) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(k) || '') || d; } catch (e) { return d; } }
 function amzPut_(k, v) { PropertiesService.getScriptProperties().setProperty(k, JSON.stringify(v)); }
 function amzCfg_() { var c = amzProp_('AMZ_CFG', {}); if (AMZ_MODES.indexOf(c.mode) < 0) c.mode = 'trial'; c.rights = c.rights || []; c.stock = c.stock || {}; return c; }
-function amzState_() { var s = amzProp_('AMZ_STATE', {}); s.got = s.got || {}; s.gen = s.gen || {}; s.rows = s.rows || {}; return s; }
+function amzState_() { var s = amzProp_('AMZ_STATE', {}); s.got = s.got || {}; s.gen = s.gen || {}; s.rows = s.rows || {}; s.by = s.by || {}; s.failR = s.failR || {}; return s; }
 function amzTrial_() { return amzCfg_().mode === 'trial'; }
 function amzCan_(me) { // who may open Amazon orders
   if (me.level === 'Owner') return true;
@@ -1800,14 +1803,18 @@ function amzFeed_(body) {
   var st = amzState_(), now = Date.now();
   if (body.action === 'amazonFeedWanted') {
     PropertiesService.getScriptProperties().setProperty('AMZ_SEEN', new Date().toISOString());
-    var w = st.want ? new Date(st.want).getTime() : 0, open = w && now - w < AMZ_WANT_MIN * 6e4, got = function (k) { return st.got[k] && new Date(st.got[k]).getTime() >= w; };
-    if (!open || (got('W') && got('U'))) return { ok: true, want: false, reports: [] };
-    var reps = ['WAITING_FOR_PICKUP', 'UNSHIPPED'];
-    if (!st.got.P || day_(new Date(st.got.P)) !== day_(new Date())) reps.push('PICKED_UP'); // yesterday's pickups: on the first refresh of the day
-    return { ok: true, want: true, since: st.want, reports: reps };
+    var w = st.want ? new Date(st.want).getTime() : 0, open = w && now - w < AMZ_WANT_MIN * 6e4;
+    var done = function (k) { var f = st.failR[k]; return (st.got[k] && new Date(st.got[k]).getTime() > w) || (f && f.want === st.want); }; // in, or the PC said it cannot get it (asked again at the next Refresh)
+    if (!open) return { ok: true, want: false, reports: [] };
+    var reps = []; // only the reports still missing (version 24)
+    if (!done('W')) reps.push('WAITING_FOR_PICKUP');
+    if (!done('U')) reps.push('UNSHIPPED');
+    if (!done('P') && (!st.got.P || day_(new Date(st.got.P)) !== day_(new Date()))) reps.push('PICKED_UP'); // yesterday's pickups: on the first refresh of the day
+    return { ok: true, want: reps.length > 0, since: st.want, reports: reps };
   }
   if (body.action === 'amazonFeedFailed') {
     st.fail = { at: new Date().toISOString(), report: String(body.report || '').slice(0, 40), why: String(body.why || body.error || '').slice(0, 300) };
+    var FR = AMZ_REPORTS[st.fail.report]; st.fail.want = st.want || ''; if (FR) st.failR[FR.k] = st.fail; // for this Refresh only // per report (version 24)
     amzPut_('AMZ_STATE', st); amzLog_('Office PC', 'Could not get ' + st.fail.report + ': ' + st.fail.why);
     return { ok: true };
   }
@@ -1827,8 +1834,9 @@ function amzStore_(report, rows, by, gen) {
     out.push(cols.map(function (c) { var v = low[c]; return v == null ? '' : String(v).trim().slice(0, 100); }));
   });
   rewrite_(R.tab, out, cols.length);
-  var st = amzState_(); st.got[R.k] = new Date().toISOString(); st.gen[R.k] = String(gen || '').slice(0, 40); st.rows[R.k] = out.length;
-  if (R.k !== 'P') st.fail = null;
+  var st = amzState_(); st.got[R.k] = new Date(Math.max(Date.now(), st.want ? new Date(st.want).getTime() + 1 : 0)).toISOString(); // always after the Refresh it answers st.gen[R.k] = String(gen || '').slice(0, 40); st.rows[R.k] = out.length;
+  st.by[R.k] = by === 'Office PC' ? by : workerName_(by); st.failR[R.k] = null; // who brought it: the office PC or a person with a file (version 24)
+  if (st.fail && AMZ_REPORTS[st.fail.report] && AMZ_REPORTS[st.fail.report].k === R.k) st.fail = null;
   amzPut_('AMZ_STATE', st);
   amzLog_(by, report + ': ' + out.length + ' rows');
   return { ok: true, v: VERSION, rows: out.length };
@@ -1930,7 +1938,7 @@ function amzAction_(me, body) {
   }
   if (!amzCan_(me)) return { ok: false, error: 'Amazon orders are not open for you.' };
   if (a === 'amzrefresh') {
-    var st = amzState_(); st.want = t.toISOString(); st.wantBy = me.id; st.fail = null; amzPut_('AMZ_STATE', st);
+    var st = amzState_(); st.want = new Date(Math.max(t.getTime(), Math.max.apply(null, ['W', 'U', 'P'].map(function (k) { return st.got[k] ? new Date(st.got[k]).getTime() + 1 : 0; })))).toISOString();; st.wantBy = me.id; st.fail = null; amzPut_('AMZ_STATE', st); // the time is always after the data it asks to replace
     return { ok: true, v: VERSION, state: amzStatus_() };
   }
   if (a === 'amzload') return amzStore_(body.report, body.rows, me.id, 'file');
