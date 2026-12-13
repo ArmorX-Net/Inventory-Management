@@ -521,6 +521,83 @@ const STEPS = [
     await pc.close();
   }
 
+  // ---- version 23: Amazon orders (hidden: Trial = the owner only). Stickers print in the order the labels were scanned ----
+  {
+    const pa = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    pa.on('pageerror', (e) => errors.push(e.message));
+    const nowIso = new Date().toISOString();
+    const rep = (cols, rs) => ({ cols, rows: rs.map((o) => cols.map((c) => o[c] || '')) });
+    const WC = ['order-id', 'tracking-id', 'expected-ship-date', 'sku', 'quantity-purchased', 'package-identifier', 'pickup-slot', 'order-item-id', 'verge-of-cancellation', 'verge-of-lateshipment'];
+    const UC = ['order-id', 'order-item-id', 'purchase-date', 'promise-date', 'sku', 'quantity-purchased', 'quantity-to-ship', 'ship-service-level', 'is-prime', 'fulfilled-by', 'verge-of-cancellation', 'verge-of-lateshipment'];
+    const amzData = { ok: true, v: 23, mode: 'trial', trial: true, owner: true, manage: true, admin: true, check: false, key: 'k'.repeat(64), state: { want: nowIso, got: { W: nowIso, U: nowIso }, seen: nowIso },
+      reports: { W: rep(WC, [
+        { 'order-id': '171-0000001-0000001', 'tracking-id': 'TRK001', sku: 'MQ-60x90-BK', 'quantity-purchased': '2' },
+        { 'order-id': '171-0000002-0000002', 'tracking-id': 'TRK002', sku: 'NYL-BN-10x10-BK', 'quantity-purchased': '1' },
+        { 'order-id': '171-0000002-0000002', 'tracking-id': 'TRK002', sku: 'MQ-3x4-WH', 'quantity-purchased': '1' },
+        { 'order-id': '403-1234567-7654321', 'tracking-id': 'TRK003', sku: 'MQW-44x31-WH', 'quantity-purchased': '1' }]),
+      U: rep(UC, [
+        { 'order-id': '171-0000005-0000005', 'order-item-id': '51', 'promise-date': '2026-12-15', sku: 'MQ-60x90-BK', 'quantity-to-ship': '2' },
+        { 'order-id': '171-0000006-0000006', 'order-item-id': '61', 'promise-date': '2026-12-15', sku: 'MQ-3x4-WH', 'quantity-to-ship': '1' },
+        { 'order-id': '403-1234567-7654321', 'order-item-id': '31', 'promise-date': '2026-12-15', sku: 'MQW-44x31-WH', 'quantity-to-ship': '1' },
+        { 'order-id': '171-0000007-0000007', 'order-item-id': '71', 'promise-date': '2026-12-16', sku: 'MQ-50x50-GR', 'quantity-to-ship': '1' }]), P: { cols: [], rows: [] } },
+      custom: { '403-1234567-7654321': { tab: 'Amazon', prod: 'Ready', app: 'Sent to production · CW009', lines: [{ h: '44.5', w: '31', unit: 'IN', col: 'WHITE', qty: '1' }] } }, sent: [], hand: [] };
+    let posted = [], sendBody = null;
+    await pa.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
+    await pa.route(/script\.google\.com/, async (r) => {
+      const q = r.request();
+      if (q.method() === 'POST') {
+        const b = JSON.parse(q.postData() || '{}');
+        if (b.action === 'amzsend') { sendBody = b; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, orders: [{ id: 'AW001', net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2, created: nowIso, by: 'Owner', due: '', state: 'open', purpose: 'Custom', ref: '', note: 'TRIAL', lines: [{ net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2 }],
+          custom: { cw: 1, amz: 1, trial: 1, subs: [{ src: '@amazon', amz: 1, id: '171-0000005-0000005', key: '17100000050000005', off: 0, n0: 2, rep: 0, ship: '15 Dec 2026', rows: [] }] },
+          nets: [[1, 0, 'wait', '', '', '', 1, 0, ['', '', '', '', ''], '', 'CU-W-60x90-CM-BLACK-3130-C', '', '171-0000005-0000005', '17100000050000005001'], [2, 0, 'wait', '', '', '', 1, 0, ['', '', '', '', ''], '', 'CU-W-60x90-CM-BLACK-3130-C', '', '171-0000005-0000005', '17100000050000005002']] }], refused: [] }) }); }
+        if (b.action) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, state: amzData.state }) });
+        posted = posted.concat(b.events || []);
+        return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, saved: (b.events || []).map((e) => e.id), refused: [] }) });
+      }
+      if (/amz=1/.test(q.url())) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(amzData) });
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, me: { id: 'EMP-00', name: 'Owner', level: 'Owner' }, stock: {}, batches: [], workers: [{ id: 'EMP-00', name: 'Owner', role: 'Owner', level: 'Owner', active: true, pin: true }], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [],
+        wo: { orders: [], rights: { me: true, ids: [] }, daily: [], left: [] }, amz: { access: true, mode: 'trial', manage: true }, at: nowIso }) });
+    });
+    const own = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-00.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-00', name: 'Owner', level: 'Owner' } });
+    await pa.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.__printed = 0; window.print = () => { window.__printed++; }; }, JSON.stringify(own));
+    await pa.goto('file://' + path.join(__dirname, '..', 'index.html') + '#scan'); await pa.waitForSelector('#scanIn'); await pa.waitForTimeout(1200);
+    await pa.evaluate(() => { location.hash = 'amazon'; }); await pa.waitForSelector('#amzIn');
+    expect('v23: the owner opens Amazon orders; it says TRIAL and the data is green', /TRIAL/.test(await pa.textContent('h2')) && /up to date/.test(await pa.textContent('#amzSt')));
+    for (const c of ['trk003', 'TRK001', 'NOPE99', 'TRK002', 'TRK001']) { await pa.fill('#amzIn', c); await pa.press('#amzIn', 'Enter'); }
+    expect('v23: a second scan of the same label is refused, an unknown one shows red', /Already scanned \(#2\)/.test(await pa.textContent('#amzFb')) && (await pa.$$('.amz-list tr.amz-bad')).length === 1 && /3<\/b> scanned = <b>3/.test(await pa.innerHTML('.amz-count')));
+    await pa.click('#amzPrint'); await pa.waitForTimeout(300);
+    if (await pa.$('#pdfAsk')) await pa.click('#pdfAsk [data-pdf="print"], #pdfAsk button:last-child').catch(() => {});
+    const stk = await pa.$$eval('#print-area .lbl-amz', (ls) => ls.map((l) => l.textContent));
+    expect('v23: stickers print in exactly the scan order (3, 1, 2), the unknown scan gets none', stk.length === 3 && /TRK003/.test(stk[0]) && /TRK001/.test(stk[1]) && /TRK002/.test(stk[2]));
+    expect('v23: a custom order shows its size from the order sheet instead of the MQW item; NYL becomes BC only at the SKU start', /CUSTOM 44.5x31 IN WHITE - Qty - 1/.test(stk[0]) && !/MQW/.test(stk[0]) && /BC-BN-10x10-BK - Qty - 1/.test(stk[2]) && /MQ-3x4-WH - Qty - 1/.test(stk[2]) && /MQ-60x90-BK - Qty - 2/.test(stk[1]));
+    await pa.emulateMedia({ media: 'print' });
+    const sz = await pa.$eval('#print-area .lbl-amz', (l) => { const r = l.getBoundingClientRect(); return [r.width, r.height]; });
+    await pa.emulateMedia({ media: 'screen' });
+    expect('v23: a sticker is the Small label, 50 x 25 mm', Math.abs(sz[0] - 189) < 3 && Math.abs(sz[1] - 94.5) < 3);
+    expect('v23: the pack page fits the phone', (await pa.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pa.click('[data-amz-tab="hand"]'); await pa.waitForSelector('#amzHIn');
+    await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.waitForTimeout(400);
+    expect('v23: hand over: 1 of 3, a second scan refused, the scan is saved as an event', /1<\/b> of <b>3/.test(await pa.innerHTML('.amz-count')) && /Already handed over/.test(await pa.textContent('#amzFb')) && posted.filter((e) => e.type === 'AMZHAND' && e.trk === 'TRK002').length === 1);
+    await pa.click('[data-amz-tab="make"]'); await pa.waitForSelector('#amzSend');
+    const mk = await pa.textContent('#amzBody');
+    expect('v23: Make for the first ship date: cm size to make, feet = ready stock, custom order apart, other dates not shown', /60x90 cm Black[\s\S]*Make/.test(mk) && /3x4 ft White[\s\S]*Ready stock/.test(mk) && /Custom/.test(mk) && !/50x50/.test(mk) && /Send 2 nets/.test(mk));
+    await pa.click('#amzSend'); await pa.click('#amzSendY'); await pa.waitForTimeout(600);
+    expect('v23: Send sends only the ticked make line and prints a TRIAL WINDOW NET label per net', sendBody && sendBody.lines.length === 1 && sendBody.lines[0].order === '171-0000005-0000005' &&
+      (await pa.$$eval('#print-area .lbl-cus', (ls) => ls.filter((l) => /TRIAL WINDOW NET/.test(l.textContent) && /3130/.test(l.textContent) && /15 Dec/.test(l.textContent)).length)) === 2);
+    expect('v23: the make page fits the phone', (await pa.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pa.close();
+    // a manager on the same sheet in Trial: no page, no tab, and #amazon goes elsewhere
+    const pm = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    pm.on('pageerror', (e) => errors.push(e.message));
+    await pm.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
+    await pm.route(/script\.google\.com/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(r.request().method() === 'POST' ? { ok: true, saved: [], refused: [] } : { ok: true, v: 23, me: { id: 'EMP-06', name: 'Mgr', level: 'Manager' }, stock: {}, batches: [], workers: [], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [], wo: { orders: [], rights: { me: true, ids: [] }, daily: [], left: [] }, amz: null, at: nowIso }) }));
+    const mgs = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-06.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-06', name: 'Mgr', level: 'Manager' } });
+    await pm.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(mgs));
+    await pm.goto('file://' + path.join(__dirname, '..', 'index.html') + '#amazon'); await pm.waitForTimeout(1500);
+    expect('v23 trial: a manager never sees Amazon orders (no tab, no More link, the link opens another page)', !(await pm.isVisible('#tabs a[href="#amazon"]')) && !(await pm.$('#tMoreP a[href="#amazon"]')) && !(await pm.$('#amzBody')) && !/Amazon/.test(await pm.textContent('#app')));
+    await pm.close();
+  }
+
   // printouts: big side sign (one per A4 landscape) and the rack layout sheet
   const p4 = await browser.newPage({ viewport: { width: 390, height: 844 } });
   p4.on('pageerror', (e) => errors.push(e.message));
@@ -589,7 +666,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 22\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 23\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -1074,7 +1151,7 @@ const STEPS = [
     const fit = () => lp.evaluate(() => ({ doc: document.documentElement.scrollWidth, top: document.querySelector('header.top').offsetHeight,
       wide: [...document.querySelectorAll('#app *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 4 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && getComputedStyle(e).overflowX !== 'visible').map((e) => (e.id || e.className || e.tagName) + ' ' + e.clientWidth + '/' + e.scrollWidth) }));
     const bad = [];
-    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'production', 'stock', 'racks', 'refill', 'help', 'print', 'log', 'people', 'settings']) {
+    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'production', 'stock', 'racks', 'refill', 'help', 'print', 'log', 'people', 'settings', 'amazon']) {
       await lp.evaluate((h) => { location.hash = h; }, pg); await lp.waitForTimeout(150);
       const m = await fit();
       if (m.doc > LW || m.wide.length || m.top > 70) bad.push(pg + ' (page ' + m.doc + ' px, top bar ' + m.top + ' px' + (m.wide.length ? ', ' + m.wide.join(', ') : '') + ')');

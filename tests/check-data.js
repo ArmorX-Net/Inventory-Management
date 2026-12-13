@@ -15,7 +15,7 @@ function check(name, ok, detail) {
 }
 
 // 1. Every script parses.
-for (const f of ['app.js', 'cam.js', 'data/doornets.js', 'data/help.js']) {
+for (const f of ['app.js', 'amazon.js', 'cam.js', 'data/doornets.js', 'data/help.js']) {
   try { execFileSync(process.execPath, ['--check', path.join(root, f)], { stdio: 'pipe' }); check(f + ' parses', true); }
   catch (e) { check(f + ' parses', false, String(e.stderr || e.message).split('\n').slice(0, 4).join(' ')); }
 }
@@ -121,8 +121,8 @@ check('print styles force solid black', /#print-area,#print-area \*\{color:#000 
 const appV = (/var APP_V = '([^']+)'/.exec(read('app.js')) || [])[1];
 let fileV = null; try { fileV = JSON.parse(read('version.json')).v; } catch (e) {}
 check('version.json matches APP_V in app.js', !!appV && fileV === appV, 'app.js ' + appV + ', version.json ' + fileV);
-const tags = read('index.html').match(/(?:src|href)="(?!https?:)(?:styles\.css|app\.js|cam\.js|data\/[a-z]+\.js)[^"]*"/g) || [];
-check('index.html loads app files with ?v=' + appV, tags.length === 5 && tags.every((t) => t.indexOf('?v=' + appV + '"') > 0), tags.join(' '));
+const tags = read('index.html').match(/(?:src|href)="(?!https?:)(?:styles\.css|app\.js|amazon\.js|cam\.js|data\/[a-z]+\.js)[^"]*"/g) || [];
+check('index.html loads app files with ?v=' + appV, tags.length === 6 && tags.every((t) => t.indexOf('?v=' + appV + '"') > 0), tags.join(' '));
 const gsV = Number((/var VERSION = (\d+)/.exec(read('google-sheet/Code.gs')) || [])[1]);
 check('app version starts with the Code.gs version', !!appV && Number(appV.split('.')[0]) === gsV, 'app ' + appV + ', Code.gs ' + gsV);
 
