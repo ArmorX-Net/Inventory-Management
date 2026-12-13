@@ -76,7 +76,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 22 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 23 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -134,7 +134,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 22', state().v === 22);
+expect('doGet says version 23', state().v === 23);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -379,7 +379,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 22 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 23 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -788,6 +788,79 @@ expect('after reset: put away starts again from zero and adds up', !r.refused.le
 const snapN = sheets.Snapshots.data.length;
 r = call({ t: O.token, events: [{ id: 'rs2', type: 'RESET', t: later(10), reason: 'Testing again' }] });
 expect('reset can be repeated: back to zero again, new snapshot of the 2 rows', Object.keys(get(O.token).stock).length === 0 && sheets.Snapshots.data.length === snapN + 2);
+
+// ---- version 23: Amazon orders, built hidden (Trial: the Owner only) ----
+{
+  const OW = login('EMP-00', '1234').token, MG = login('EMP-06', '1234').token, WKR = login('EMP-07', '5555').token;
+  const amzGet = (tok) => JSON.parse(ctx.doGet({ parameter: { t: tok, amz: '1' } }).text);
+  const nrow = (c) => sheets['WO nets'].data.find((x) => String(x[0]) === c);
+  expect('v23 trial: only the Owner gets the Amazon page; managers and workers get nothing about it', get(OW).amz && get(OW).amz.access && get(OW).amz.mode === 'trial' && get(MG).amz === null && get(WKR).amz === null);
+  expect('v23 trial: a manager cannot read Amazon data or ask for a refresh', !amzGet(MG).ok && !call({ action: 'amzrefresh', t: MG }).ok && !call({ action: 'amzsend', t: MG, lines: [{ order: 'x', item: 'y' }] }).ok);
+  expect('v23: the office PC needs the feed key (none set yet)', !call({ action: 'amazonFeedWanted', key: '' }).ok && !call({ action: 'amazonFeed', key: 'guess', report: 'UNSHIPPED', rows: [] }).ok);
+  expect('v23: only the Owner makes the feed key and changes who sees the page', !call({ action: 'amzset', t: MG, newKey: true }).ok && !call({ action: 'amzset', t: MG, mode: 'everyone' }).ok);
+  const key = call({ action: 'amzset', t: OW, newKey: true }).key;
+  expect('v23: the feed key is long and kept in Script Properties, not in the sheet', /^[0-9a-f]{64}$/.test(key) && props.AMZ_KEY === key && !JSON.stringify(sheets).includes(key));
+  expect('v23: nothing wanted before someone taps Refresh', call({ action: 'amazonFeedWanted', key }).want === false);
+  r = call({ action: 'amzrefresh', t: OW });
+  let fw = call({ action: 'amazonFeedWanted', key });
+  expect('v23: after Refresh the PC is asked for Waiting for pickup, Unshipped and (first time today) Picked up', r.ok && fw.want && fw.reports.join() === 'WAITING_FOR_PICKUP,UNSHIPPED,PICKED_UP' && !!props.AMZ_SEEN);
+  const W1 = { 'order-id': '171-0000001-0000001', 'tracking-id': '362000000001', sku: 'MQ-60x90-BK', 'quantity-purchased': '2', 'order-item-id': '11', 'buyer-name': 'Secret Buyer', 'buyer-phone-number': '9999999999', 'ship-address-1': 'Secret Street' };
+  r = call({ action: 'amazonFeed', key, report: 'WAITING_FOR_PICKUP', generatedAt: new Date().toISOString(), rows: [W1, { 'order-id': '403-1234567-7654321', 'tracking-id': '362000000002', sku: 'MQW-44x31-WH', 'quantity-purchased': '1' }] });
+  expect('v23: a report is saved with only the columns the app needs: no buyer name, phone or address', r.ok && r.rows === 2 && !JSON.stringify(sheets['Amazon waiting'].data).match(/Secret|9999999999/) && sheets['Amazon waiting'].data[1][1] === '362000000001');
+  expect('v23: still waiting for Unshipped', call({ action: 'amazonFeedWanted', key }).want === true);
+  r = call({ action: 'amazonFeed', key, report: 'UNSHIPPED', rows: [
+    { 'order-id': '171-0000001-0000001', 'order-item-id': '11', 'promise-date': '2026-12-15T23:59:59+05:30', sku: 'MQ-60x90-BK', 'quantity-purchased': '2', 'quantity-to-ship': '2', 'buyer-email': 'secret@example.com' },
+    { 'order-id': '171-0000002-0000002', 'order-item-id': '21', 'promise-date': '2026-12-15', sku: 'MQ-3x4-WH', 'quantity-to-ship': '1' },
+    { 'order-id': '403-1234567-7654321', 'order-item-id': '31', 'promise-date': '2026-12-16', sku: 'MQW-44x31-WH', 'quantity-to-ship': '1' },
+    { 'order-id': '171-0000003-0000003', 'order-item-id': '41', 'promise-date': '2026-12-16', sku: 'NYL-BN-10x10-BK', 'quantity-to-ship': '1' }] });
+  expect('v23: once both reports are in, the PC is not asked again', r.ok && call({ action: 'amazonFeedWanted', key }).want === false);
+  let ad = amzGet(OW);
+  expect('v23: the Owner reads the reports, the custom order from the order sheet and the status; no customer details', ad.ok && ad.trial && ad.reports.U.rows.length === 4 && ad.custom['403-1234567-7654321'] && ad.custom['403-1234567-7654321'].lines[0].h === '44.5' && !/Secret|secret@|9999999999/.test(JSON.stringify(ad)) && !!ad.state.got.U && ad.key === key);
+  r = call({ action: 'amzsend', t: OW, req: 'AQ-1', lines: [{ order: '171-0000001-0000001', item: '11' }, { order: '171-0000002-0000002', item: '21' }, { order: '403-1234567-7654321', item: '31' }, { order: '171-0000009-0000009', item: '99' }] });
+  const aw = r.ok && r.orders[0];
+  expect('v23: Send to production makes one AW work order (trial) with one net per window; feet, custom and unknown lines are refused', aw && aw.id === 'AW001' && aw.qty === 2 && aw.custom.trial === 1 && aw.custom.subs[0].ship === '15 Dec 2026' && r.refused.length === 3 && /feet/.test(r.refused[0].why) && /custom/.test(r.refused[1].why));
+  expect('v23: AW nets look like custom window nets: velcro roll ((60+90) x 2 + 13) x 10 = 3130 mm, barcode = order digits + net number', nrow('17100000010000001001') && nrow('17100000010000001001')[3] === 'CU-W-60x90-CM-BLACK-3130-C' && nrow('17100000010000001002'));
+  expect('v23: sending the same line again is refused (already sent)', (() => { const x = call({ action: 'amzsend', t: OW, lines: [{ order: '171-0000001-0000001', item: '11' }] }); return x.ok && !x.orders.length && /AW001/.test(x.refused[0].why); })());
+  expect('v23: the same request again gives back the same order, never a second one', call({ action: 'amzsend', t: OW, req: 'AQ-1', lines: [] }).orders[0].id === 'AW001');
+  expect('v23 trial: managers and workers do not see the trial work order', !get(MG).wo.orders.some((o) => o.id === 'AW001') && !get(WKR).wo.orders.some((o) => o.id === 'AW001') && get(OW).wo.orders.some((o) => o.id === 'AW001'));
+  const dBefore = sheets['Production daily'].data.length;
+  r = call({ t: WKR, events: [{ id: 'aw-w1', type: 'WOSTEP', code: '17100000010000001001', act: 'RECV', from: [0, 'wait'], t: new Date().toISOString() }, { id: 'aw-m1', type: 'WODELETE', all: true, reason: 'x', t: new Date().toISOString() }] });
+  expect('v23 trial: a worker scanning a trial label gets "not found"', r.refused[0].id === 'aw-w1' && /not found/.test(r.refused[0].why) && nrow('17100000010000001001')[5] === 'wait');
+  ctx.WO_ = null;
+  r = call({ t: MG, events: [{ id: 'aw-m2', type: 'WOSTEP', code: '17100000010000001001', act: 'RECV', from: [0, 'wait'], t: new Date().toISOString() }] });
+  expect('v23 trial: a manager scanning it too', /not found/.test((r.refused[0] || {}).why || ''));
+  r = call({ t: OW, events: [{ id: 'aw-o1', type: 'WOSTEP', code: '17100000010000001001', act: 'RECV', from: [0, 'wait'], t: new Date().toISOString() }] });
+  expect('v23 trial: the Owner scans it through the steps; nobody\'s production numbers change', !r.refused.length && nrow('17100000010000001001')[5] === 'recv' && sheets['Production daily'].data.length === dBefore);
+  r = call({ t: MG, events: [{ id: 'hand-m', type: 'AMZHAND', trk: '362000000001', order: '171-0000001-0000001', t: new Date().toISOString() }] });
+  expect('v23 trial: a manager cannot hand over', r.refused.length === 1);
+  r = call({ t: OW, events: [{ id: 'hand-o', type: 'AMZHAND', trk: '362000000001', order: '171-0000001-0000001', t: new Date().toISOString() }, { id: 'hand-o', type: 'AMZHAND', trk: '362000000001', order: '171-0000001-0000001' }] });
+  expect('v23 trial: hand over is recorded once, marked trial, nothing shipped', !r.refused.length && sheets['Amazon hand over'].data.filter((x) => x[0] === 'hand-o').length === 1 && sheets['Amazon hand over'].data[1][6] === 'yes' && amzGet(OW).hand.length === 1);
+  expect('v23: Trial cannot be opened to the team while trial data exists', /Delete the trial data/.test(call({ action: 'amzset', t: OW, mode: 'managers' }).error));
+  const scansN = sheets.Scans.data.length;
+  r = call({ action: 'amztrialdel', t: OW });
+  expect('v23: Delete trial data removes the trial work order, its nets, sends and hand overs, with no line in the team\'s scan log', r.ok && r.orders === 1 && !nrow('17100000010000001001') && sheets['Amazon sent'].data.filter((x) => x[0]).length === 1 && sheets['Amazon hand over'].data.filter((x) => x[0]).length === 1 && sheets.Scans.data.length === scansN && !call({ action: 'amztrialdel', t: MG }).ok);
+  r = call({ action: 'amzset', t: OW, mode: 'managers' });
+  expect('v23: open to managers: a manager gets the page, a worker does not', r.ok && get(MG).amz.access && get(WKR).amz === null && amzGet(MG).ok && !amzGet(WKR).ok && amzGet(MG).key === undefined);
+  r = call({ action: 'amzright', t: MG, id: '7', on: true });
+  expect('v23: a manager gives the page to a worker', r.ok && get(WKR).amz.access && !call({ action: 'amzright', t: WKR, id: '80', on: true }).ok && !call({ action: 'amzcheck', t: WKR, on: true }).ok);
+  orderTabs['Inventory(CM)'] = makeSheet('Inventory(CM)');
+  orderTabs['Inventory(CM)'].data.push(['Size', 'BK', 'WH', 'GR', 'CR'], ['60x90', '3', '0', '1', '2'], ['50x50', '0', '0', '5', '2']);
+  expect('v23: only an admin sets the window stock sheet; it is checked', !call({ action: 'amzstock', t: MG, id: ORDER_ID }).ok && call({ action: 'amzstock', t: OW, id: 'https://docs.google.com/spreadsheets/d/' + ORDER_ID + '/edit' }).sizes === 8);
+  r = call({ action: 'amzcheck', t: MG, on: true }); ad = amzGet(MG);
+  expect('v23: the manager switch Check stock reads the cm stock sheet, and says who switched it', r.ok && ad.check && ad.stock['60x90-BK'] === 3 && ad.stock['50x50-GR'] === 5 && ad.checkBy === 'Test Picker');
+  r = call({ action: 'amzsend', t: MG, lines: [{ order: '171-0000001-0000001', item: '11' }] });
+  const aw2 = r.orders[0];
+  expect('v23 live: a real AW order, numbered from AW001 again, seen by the team', aw2 && aw2.id === 'AW001' && !aw2.custom.trial && get(WKR).wo.orders.some((o) => o.id === 'AW001') && sheets['Amazon sent'].data[1][8] === '');
+  ['17100000010000001001', '17100000010000001002'].forEach((c) => { const x = nrow(c); x[4] = 6; x[5] = 'ready'; x[18] = 'Custom'; }); ctx.WO_ = null;
+  r = call({ t: MG, events: [{ id: 'hand-l', type: 'AMZHAND', trk: '362000000001', order: '171-0000001-0000001', t: new Date().toISOString() }] });
+  expect('v23 live: hand over ships the ready nets of that order', !r.refused.length && nrow('17100000010000001001')[5] === 'shipped' && nrow('17100000010000001002')[5] === 'shipped' && /17100000010000001001/.test(sheets['Amazon hand over'].data.find((x) => x[0] === 'hand-l')[7]));
+  r = call({ t: MG, events: [{ id: 'hand-u', type: 'AMZUNHAND', undoes: 'hand-l', t: new Date().toISOString() }] });
+  expect('v23 live: undo of a hand over puts the nets back to ready', !r.refused.length && nrow('17100000010000001001')[5] === 'ready' && !!sheets['Amazon hand over'].data.find((x) => x[0] === 'hand-l')[8] && amzGet(MG).hand.length === 0);
+  expect('v23: a wrong feed report name or rows that are not a list are refused', !call({ action: 'amazonFeed', key, report: 'ORDERS', rows: [] }).ok && !call({ action: 'amazonFeed', key, report: 'UNSHIPPED', rows: 'x' }).ok);
+  r = call({ action: 'amazonFeedFailed', key, report: 'UNSHIPPED', why: 'throttled' });
+  expect('v23: the PC reports a failure and the app shows it', r.ok && amzGet(MG).state.fail.why === 'throttled');
+  call({ action: 'amzset', t: OW, mode: 'trial' });
+}
 
 console.log(failed ? failed + ' FAILED' : 'All sheet tests passed.');
 process.exit(failed ? 1 : 0);

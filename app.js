@@ -2501,7 +2501,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function cusLabel(o, x) {
     var c = cusNet(woNetId(o, x)) || {}, cu = cusSubOf(o, x), el = document.createElement('div'), bar = cusBar(o, x), sd = cusShipShort(cu.ship);
     el.className = 'lbl lbl-cus';
-    el.innerHTML = '<div class="cl-top"><span class="cl-title">' + esc(cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + (cusCh(o, x) ? ' · CH' + cusCh(o, x) : '') + '</span><span class="cl-no">' + cusNo(o, x) + '/' + (cu.n0 || o.qty) + '</span></div>' +
+    el.innerHTML = '<div class="cl-top"><span class="cl-title">' + (o.custom && o.custom.trial ? 'TRIAL ' : '') + esc(cu.amz ? 'WINDOW NET' : cusTitle(c)) + (cu.rep ? ' · R' + cu.rep : '') + (cusCh(o, x) ? ' · CH' + cusCh(o, x) : '') + '</span><span class="cl-no">' + cusNo(o, x) + '/' + (cu.n0 || o.qty) + '</span></div>' +
       '<div class="cl-id">' + esc(cu.id || o.ref || '') + '</div><svg class="bc"></svg>' +
       '<div class="cl-size">H ' + esc(c.h) + ' × W ' + esc(c.w) + ' ' + esc(c.unit) + ' · ' + esc(c.col) + '</div>' +
       '<div class="cl-foot">' + (sd ? '<span class="cl-date">' + esc(sd) + '</span>' : '') + (c.vel ? '<span class="cl-vel">' + esc(c.vel) + '</span>' : '') + '</div>'; // ship date as day + month (3 Dec) and the velcro roll size, both bold at the first-version size, no words (owner 4 Dec 2026)
@@ -3634,6 +3634,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     S.outToday = d.outToday && typeof d.outToday === 'object' ? d.outToday : null; S.outAt = d.at || now();
     if (Array.isArray(d.counts)) { S.counts = {}; d.counts.forEach(function (c) { if (c.box && c.net) S.counts[countKey(c.box, c.net)] = { box: c.box, net: c.net, qty: Number(c.qty) || 0, at: c.at, by: c.by, parts: c.parts || undefined }; }); }
     if (d.wo) S.wo = woFromRemote(d.wo);
+    S.amzAcc = d.amz || null; // Amazon orders: only for the people the sheet allows (version 23)
+    if (!S.amzAcc) { delete S.amzData; delete S.amzPack; delete S.amzHand; } // no access (any more): nothing of it stays on this phone
     S.sheetV = Number(d.v) || 0;
     if (d.me && S.auth && d.me.id === S.auth.id) { S.auth.name = d.me.name; S.auth.level = d.me.level; } // a level change by the admin shows at once
     syncState.at = d.at || now(); syncState.err = null;
@@ -3647,7 +3649,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         .then(function (d) {
           if (!d.ok && d.auth) { signOut('Your sign-in has ended. Please sign in again.'); return false; }
           if (!d.ok) throw new Error(/access key/i.test(d.error || '') ? 'sheet script is older than version 5' : (d.error || 'read failed'));
-          var lv = S.auth.level, lr = canOrders(); applyRemote(d); save(); if (S.auth.level !== lv || canOrders() !== lr) paintNav(); return true;
+          var lv = S.auth.level, lr = canOrders(), la = amzOk(); applyRemote(d); save(); if (S.auth.level !== lv || canOrders() !== lr || amzOk() !== la) paintNav(); return true;
         })
         .catch(function (err) { syncState.err = err.message || 'offline'; return false; });
     }).then(function (changed) { paintSync(); return changed; });
@@ -3677,7 +3679,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '22.1', newV = null, lastTouch = Date.now();
+  var APP_V = '23.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
@@ -3729,20 +3731,25 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   setTimeout(checkVersion, 5000);
 
   // ---------- router ----------
-  var VIEWS = { dashboard: viewDashboard, scan: viewScan, orders: viewOrders, production: viewProduction, batches: viewBatches, stock: viewStock, racks: viewRacks, refill: viewRefill, pick: viewPick, print: viewPrint, help: viewHelp, log: viewLog, people: viewPeople, settings: viewSettings };
+  // Amazon orders (owner 13 Dec 2026, Code.gs v23): its own file (amazon.js), built hidden: only who the sheet allows sees it
+  var AMZ = window.ArmorXAmazon ? window.ArmorXAmazon({ S: function () { return S; }, esc: esc, h: h, toast: toast, beep: beep, printNow: printNow, printLabels: printLabels, sheetCall: sheetCall, sheetOn: sheetOn, sheetUrl: sheetUrl, can: can,
+    tipBtn: tipBtn, save: save, queue: queue, newId: newId, now: now, fmtT: fmtT, wname: wname, cusTake: cusTake, woPrintMany: woPrintMany, woNetList: woNetList, cusSubs: cusSubs, cusSubOf: cusSubOf, woWhere: woWhere, isToday: isToday, userBusy: userBusy, route: function () { route(); } }) : null;
+  function amzOk() { return !!AMZ && signedIn() && (sheetOn() ? !!(S.amzAcc && S.amzAcc.access) : can('Owner')); } // demo: the owner sees it
+  function viewAmazon() { AMZ.view(); }
+  var VIEWS = { amazon: viewAmazon, dashboard: viewDashboard, scan: viewScan, orders: viewOrders, production: viewProduction, batches: viewBatches, stock: viewStock, racks: viewRacks, refill: viewRefill, pick: viewPick, print: viewPrint, help: viewHelp, log: viewLog, people: viewPeople, settings: viewSettings };
   // Who sees which page. Floor work (scan, pick, refill, rack map) is open to everyone: staff rotate.
   var NEED = { dashboard: 'Manager', production: 'Manager', batches: 'Manager', stock: 'Manager', print: 'Manager', log: 'Manager', people: 'Admin', settings: 'Admin' };
   function paintNav() {
     var on = signedIn();
     document.getElementById('tabs').hidden = !on;
-    document.querySelectorAll('#tabs a').forEach(function (a) { var k = a.getAttribute('href').slice(1); a.hidden = k === 'orders' ? !canOrders() : !can(NEED[k] || 'Worker'); }); // Work orders: managers, or label printing today
+    document.querySelectorAll('#tabs a').forEach(function (a) { var k = a.getAttribute('href').slice(1); a.hidden = k === 'orders' ? !canOrders() : k === 'amazon' ? !amzOk() : !can(NEED[k] || 'Worker'); }); // Work orders: managers, or label printing today
     var me = document.getElementById('meChip');
     if (me) { me.hidden = !on; if (on) { me.querySelector('.n').textContent = S.auth.name + (S.auth.level !== 'Worker' && S.auth.level !== S.auth.name ? ' · ' + S.auth.level : ''); } }
     paintBottom(on);
   }
   // phones (owner 2 Dec 2026): a bottom bar with the few pages each person uses most; "More" opens the rest
-  function navOk(k) { return k === 'orders' ? canOrders() : can(NEED[k] || 'Worker'); }
-  var NAV_NAME = { dashboard: 'Dashboard', scan: 'Scan', pick: 'Pick list', orders: 'Work orders', production: 'Production', stock: 'Stock', racks: 'Rack map', refill: 'Refill list', help: 'Help', print: 'Setup labels', log: 'Scan log', people: 'People', settings: 'Settings' };
+  function navOk(k) { return k === 'orders' ? canOrders() : k === 'amazon' ? amzOk() : can(NEED[k] || 'Worker'); }
+  var NAV_NAME = { amazon: 'Amazon orders', dashboard: 'Dashboard', scan: 'Scan', pick: 'Pick list', orders: 'Work orders', production: 'Production', stock: 'Stock', racks: 'Rack map', refill: 'Refill list', help: 'Help', print: 'Setup labels', log: 'Scan log', people: 'People', settings: 'Settings' };
   var NAV_ICON = { dashboard: '▦', scan: '⌁', pick: '☰', orders: '⚙', racks: '▤', help: '?' };
   function paintBottom(on) {
     var bar = document.getElementById('bnav');
@@ -3750,7 +3757,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     bar.hidden = !on; document.body.classList.toggle('has-bnav', !!on); if (!on) return;
     var cur = (location.hash || '').slice(1).split('?')[0] || 'scan';
     var main = (can('Manager') ? ['scan', 'pick', 'orders', 'dashboard'] : ['scan', 'pick', 'racks', 'help']).filter(navOk);
-    var more = ['dashboard', 'orders', 'racks', 'refill', 'stock', 'production', 'print', 'log', 'help', 'people', 'settings'].filter(function (k) { return main.indexOf(k) < 0 && navOk(k); });
+    var more = ['amazon', 'dashboard', 'orders', 'racks', 'refill', 'stock', 'production', 'print', 'log', 'help', 'people', 'settings'].filter(function (k) { return main.indexOf(k) < 0 && navOk(k); });
     bar.innerHTML = main.map(function (k) { return '<a href="#' + k + '"' + (cur === k ? ' class="on"' : '') + '><i>' + (NAV_ICON[k] || '•') + '</i>' + esc(NAV_NAME[k]) + '</a>'; }).join('') +
       '<button type="button" id="bMore"' + (main.indexOf(cur) < 0 ? ' class="on"' : '') + '><i>⋯</i>More</button>' +
       '<div class="bmore" id="bMoreP" hidden>' + more.map(function (k) { return '<a href="#' + k + '"' + (cur === k ? ' class="on"' : '') + '>' + esc(NAV_NAME[k]) + '</a>'; }).join('') + '<button type="button" id="bSo">Sign out' + (S.auth ? ' (' + esc(S.auth.name) + ')' : '') + '</button></div>';
@@ -3761,7 +3768,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   document.addEventListener('click', function (e) { var p = document.getElementById('bMoreP'); if (p && !p.hidden && !e.target.closest('#bnav')) p.hidden = true; });
   // laptops (owner 6 Dec 2026): one row of tabs. Managers see the pages they use most; the rest and Sign out sit under More.
-  var TOP_MORE = ['refill', 'help', 'print', 'log', 'people', 'settings'];
+  var TOP_MORE = ['amazon', 'refill', 'help', 'print', 'log', 'people', 'settings'];
   function paintTopMore(cur) {
     var tabs = document.getElementById('tabs'), more = can('Manager') ? TOP_MORE.filter(navOk) : [];
     tabs.querySelectorAll('a').forEach(function (a) { a.classList.toggle('t-more', more.indexOf(a.getAttribute('href').slice(1)) >= 0); });
@@ -3784,7 +3791,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     paintNav();
     if (!signedIn()) { document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.remove('on'); }); viewSignIn(); paintSync(); return; }
     var k = (location.hash || '').slice(1).split('?')[0]; // #help?q=words opens Help with a search
-    if (!VIEWS[k] || !can(NEED[k] || 'Worker') || (k === 'orders' && !canOrders())) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
+    if (!VIEWS[k] || !can(NEED[k] || 'Worker') || (k === 'orders' && !canOrders()) || (k === 'amazon' && !amzOk())) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + k); });
     paintTopMore(k);
     if (k === 'orders' && lastPage !== 'orders' && !woView.keep) woView.tab = ''; // coming back to Work orders: the Orders list again

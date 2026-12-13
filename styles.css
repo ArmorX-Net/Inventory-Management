@@ -733,3 +733,38 @@ td.wrap,th.wrap{white-space:normal}
   body>*:not(#print-area){display:none !important}
   #print-area{margin:0 !important;padding:0 !important}
 }
+/* Amazon orders (owner 13 Dec 2026, v23): status bar, scan lists. Sticker: Small 50 x 25 mm, solid black, text size follows the number of lines */
+.amz-status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:6px;margin:8px 0;font-weight:600;border:2px solid var(--line,#ccc)}
+.amz-status .amz-sb{display:flex;gap:8px;flex-wrap:wrap}
+.amz-ok{background:var(--soft-ok);border-color:var(--ok)}
+.amz-wait{background:var(--soft-warn);border-color:var(--warn)}
+.amz-red{background:var(--soft-bad);border-color:var(--bad)}
+.amz-grey{background:var(--bg)}
+.amz-tabs{margin:6px 0 10px}
+.amz-trial{background:#000;color:#fff;font-size:.75rem;vertical-align:middle}
+.amz-in{font-size:1.1rem;flex:1 1 220px;min-width:0}
+.amz-list{width:100%;border-collapse:collapse}
+.amz-list td,.amz-list th{padding:4px 6px;white-space:normal;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
+.amz-list textarea{width:100%;font-size:.85rem}
+.amz-bad td{background:var(--soft-bad)}
+.amz-badt{color:var(--bad);font-weight:600}
+.amz-okt{color:var(--ok);font-weight:600}
+.amz-warn{border:2px solid var(--warn);background:var(--soft-warn)}
+.amz-count{font-size:1.15rem;margin:6px 0}
+.amz-code{overflow-wrap:anywhere;user-select:all}
+.amz-scroll{max-width:100%;overflow-x:auto}
+.amz-scroll .amz-list td,.amz-scroll .amz-list th{white-space:nowrap}
+.amz-k-sent td,.amz-k-custom td,.amz-k-feet td{color:#555}
+.amz-switch{margin:8px 0}
+.amz-hist{margin-top:8px}
+.lbl-amz{width:50mm;height:25mm;padding:.8mm 2.5mm;gap:.2mm;justify-content:flex-start;align-items:stretch;font-family:Calibri,Carlito,Arial,sans-serif;color:#000;line-height:1.05;text-align:left}
+.lbl-amz .as-top{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:9pt;white-space:nowrap;gap:1mm}
+.lbl-amz .as-no{font-size:8pt}
+.lbl-amz .as-id{font-weight:700;font-size:7.5pt;white-space:nowrap;border-bottom:.3mm solid #000;padding-bottom:.3mm;margin-bottom:.3mm}
+.lbl-amz .as-items{font-weight:700;overflow:hidden}
+.lbl-amz .as-items div{white-space:nowrap;overflow:hidden}
+.lbl-amz.amz-l1 .as-items{font-size:9pt}
+.lbl-amz.amz-l2 .as-items{font-size:7.5pt}
+.lbl-amz.amz-l3 .as-items{font-size:6pt}
+.lbl-amz.amz-l4 .as-items{font-size:5.5pt;column-count:2;column-gap:1.5mm}
+.amz-tabs,.amz-switch .chips{justify-content:flex-start}

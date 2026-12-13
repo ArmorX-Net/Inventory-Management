@@ -67,7 +67,14 @@
 //   it sent; both must agree. "Make new labels" (cuschange) gives the changed nets new barcodes (never used before) and CH1, CH2 on
 //   the label; the old labels stop working. Left-over custom nets (WOLEFT, Manager): kept with where they sit, or scrapped; a
 //   kept one that fits a new custom order (same or 1-2 inches bigger) is offered when sending and can be used for it.
-var VERSION = 22;
+// Version 21 (7 Dec 2026): same size either way round. Version 22 (9 Dec 2026): feet print as written, barcodes kept as text.
+// Version 23 (13 Dec 2026, owner plan "Replace packing and production Excels with the app"): Amazon orders, built hidden (Trial:
+//   only the Owner sees it). The office PC sends Amazon's Easy Ship and Unshipped reports when someone taps Refresh (amazonFeed,
+//   checked with a feed key kept in Script Properties; only the columns the app needs are kept, never names, phones or addresses).
+//   Pack: stickers for the parcels in the order the shipping labels were scanned, then Hand over (AMZHAND) at pickup, which marks
+//   ready custom nets Shipped. Make: window nets to make for the chosen ship dates go to production as one AW work order with labels
+//   (amzsend). In Trial the work orders, labels and hand over are the Owner's only, nothing is shipped and the order sheet is never written.
+var VERSION = 23;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -97,7 +104,14 @@ var TABS = {
   Production: ['Event ID', 'Time', 'Worker ID', 'Worker', 'Order', 'Net code', 'Net', 'Step', 'Action', 'Minutes', 'Box', 'Reason', 'Caused by', 'Entered by', 'Station', 'Before', 'After', 'Undone'],
   'WO deleted': ['Deleted at', 'By', 'Reason', 'Tab', 'Row'],
   'Left-overs': ['ID', 'Net ID', 'Net', 'From order', 'From net', 'Made', 'Kept at', 'State', 'Updated', 'By', 'Used for', 'Note'],
-  'Production daily': ['Day', 'Worker ID', 'Worker', 'Step', 'Received', 'Done', 'Minutes', 'Timed', 'Rejects caused', 'Rework caused', 'First', 'Last']
+  'Production daily': ['Day', 'Worker ID', 'Worker', 'Step', 'Received', 'Done', 'Minutes', 'Timed', 'Rejects caused', 'Rework caused', 'First', 'Last'],
+  // version 23: Amazon reports (latest copy only, the columns the app needs), what was sent to production, parcels handed over
+  'Amazon waiting': ['order-id', 'tracking-id', 'expected-ship-date', 'sku', 'quantity-purchased', 'package-identifier', 'pickup-slot', 'order-item-id', 'verge-of-cancellation', 'verge-of-lateshipment'],
+  'Amazon unshipped': ['order-id', 'order-item-id', 'purchase-date', 'promise-date', 'sku', 'quantity-purchased', 'quantity-to-ship', 'ship-service-level', 'is-prime', 'fulfilled-by', 'verge-of-cancellation', 'verge-of-lateshipment'],
+  'Amazon picked up': ['order-id', 'tracking-id', 'picked-up-date', 'sku', 'quantity-purchased', 'current-shipment-status'],
+  'Amazon sent': ['Time', 'By', 'Order', 'Item', 'SKU', 'Qty', 'Work order', 'Ship', 'Trial', 'Request'],
+  'Amazon hand over': ['Event ID', 'Time', 'By', 'Tracking', 'Order', 'Day', 'Trial', 'Shipped nets', 'Undone'],
+  'Amazon log': ['Time', 'By', 'What']
 };
 // In boxes: how many nets are in each box (or TOP), one row per box + net. Put away adds, a manager's box change or an
 //   Excel upload sets it, picks take off, rack-in adds, box count Apply sets it. Stock (the total per net) already includes it.
@@ -155,7 +169,7 @@ function sheet_(name) {
 }
 var HDR_OK_ = {};
 // columns that hold net barcodes: kept as plain text, so a code such as 000002001 keeps its zeros (Google Sheets turns digits into a number) (version 22)
-var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11] };
+var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11], 'Amazon waiting': [1, 2, 3, 4, 5, 6, 7, 8], 'Amazon unshipped': [1, 2, 3, 4, 5], 'Amazon picked up': [1, 2, 3, 4], 'Amazon sent': [3, 4, 7], 'Amazon hand over': [1, 4, 5, 8] };
 function txt_(sh, name, row, n) { (TEXT_COLS_[name] || []).forEach(function (c) { if (n > 0) sh.getRange(row, c, n, 1).setNumberFormat('@'); }); }
 function rows_(name) {
   var sh = sheet_(name), n = sh.getLastRow();
@@ -287,6 +301,7 @@ function doGet(e) {
     return json_({ ok: true, v: VERSION, snap: String(p.snap), stock: st, shelf: ib, boxes: sr.Boxes.length, counts: sr.Counts.length });
   }
   if (p.custom) return json_(cusList_(me)); // custom size orders in the order sheet (version 17)
+  if (p.amz) return json_(amzRead_(me)); // Amazon orders (version 23)
   if (p.prod) { // one month of production per person, per step, per day (managers): the monthly download
     if (!mgr) return json_({ ok: false, error: 'Only a manager can download production numbers.' });
     return json_({ ok: true, v: VERSION, month: String(p.prod), daily: prodDaily_(function (d) { return d.indexOf(String(p.prod)) === 0; }) });
@@ -322,7 +337,7 @@ function doGet(e) {
     today[r[6]] = (today[r[6]] || 0) + (Number(r[8]) || 0);
   });
   rows_('Pick lists').forEach(function (r) { if (r[1] && isDay(r[5]) && String(r[7]) !== 'undone' && String(r[10]) !== 'kept') today[r[1]] = (today[r[1]] || 0) + (Number(r[3]) || 0); }); // kept lists go out through OUT
-  return json_({ ok: true, v: VERSION, me: { id: me.id, name: me.name, level: me.level, exp: me.exp }, stock: stock, batches: batches, workers: workers, log: log, rates: rates, boxes: boxes, counts: counts, shelf: shelf, picks: picks, outToday: today, resetAt: resetAt_(), snaps: atLeast_(me.level, 'Admin') ? snapList_() : [], wo: woRead_(me), at: new Date().toISOString() });
+  return json_({ ok: true, v: VERSION, me: { id: me.id, name: me.name, level: me.level, exp: me.exp }, stock: stock, batches: batches, workers: workers, log: log, rates: rates, boxes: boxes, counts: counts, shelf: shelf, picks: picks, outToday: today, resetAt: resetAt_(), snaps: atLeast_(me.level, 'Admin') ? snapList_() : [], wo: woRead_(me), amz: amzBrief_(me), at: new Date().toISOString() });
 }
 function snapList_() { // newest first: id, time, by, rows
   var o = {}, order = [];
@@ -340,10 +355,12 @@ function iso_(v) { return (v && typeof v.getTime === 'function') ? new Date(v.ge
 function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad JSON' }); }
+  if (body && body.action === 'amazonFeedWanted') return json_(amzFeed_(body)); // the office PC asks every 20 s: no lock needed
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     if (body.action === 'login') return json_(login_(body));
+    if (/^amazonFeed/.test(String(body.action || ''))) return json_(amzFeed_(body)); // the office PC (feed key, no sign-in)
     var me = auth_(body.t);
     if (!me) return json_({ ok: false, auth: true, v: VERSION, error: 'Please sign in.' });
     if (body.action === 'admin') return json_(admin_(me, body));
@@ -352,6 +369,7 @@ function doPost(e) {
     if (body.action === 'cussend') { var cs = cusSend_(me, body); woFlush_(); return json_(cs); }
     if (body.action === 'cuschange') { var cc = cusChange_(me, body); woFlush_(); return json_(cc); }
     if (body.action === 'cusconfig') return json_(cusConfig_(me, body));
+    if (/^amz/.test(String(body.action || ''))) { var am = amzAction_(me, body); woFlush_(); return json_(am); } // Amazon orders (version 23)
     var scans = rows_('Scans'), seen = {}, mine = {};
     scans.slice(-2000).forEach(function (r) { seen[r[0]] = true; });
     woSeen_(seen, mine); // work order scans live in the Production tab
@@ -362,6 +380,10 @@ function doPost(e) {
       if (!ev || !ev.id) return;
       if (!seen[ev.id]) {
         var why = allowed_(me, ev, mine) || beforeReset_(ev, when, resetAt);
+        if (!why && /^AMZ/.test(ev.type)) { // hand over at pickup (version 23)
+          why = amzEvent_(ev, me, body.station || '');
+          if (!why) { seen[ev.id] = true; mine[ev.id] = me.id; done.push(ev.id); return; }
+        }
         if (!why && /^WO/.test(ev.type)) { // work orders: checked against where the net is now, so nothing is done twice
           why = woApply_(ev, me, body.station || '');
           if (!why) { seen[ev.id] = true; mine[ev.id] = me.id; done.push(ev.id); return; }
@@ -389,7 +411,7 @@ function allowed_(me, ev, mine) {
 
 // After a reset, scans made before it (a phone that was offline, or an undo of an old scan) must not bring old numbers back.
 function beforeReset_(ev, when, resetAt) {
-  if (!resetAt || ev.type === 'WORKER') return null;
+  if (!resetAt || ev.type === 'WORKER' || /^AMZ/.test(ev.type)) return null; // hand over at pickup never changes stock
   if (/^WO/.test(ev.type) && !((ev.type === 'WOSTEP' || ev.type === 'WOBULK') && ev.act === 'RACKIN')) return null; // production steps do not change stock; only a rack-in does
   if (ev.t && new Date(ev.t).getTime() < resetAt) return 'This scan was made before the inventory was reset, so it was not saved.';
   if (ev.type === 'UNDO' && ev.undoes && when[ev.undoes] != null && when[ev.undoes] < resetAt) return 'That scan was before the reset, so it cannot be undone.';
@@ -909,7 +931,7 @@ function woOrderCount_(order, t) { // racked / rejected / ready / shipped counts
 }
 // one step for one net. Returns null when saved, otherwise why not.
 function woOne_(ev, t, i, who, act, extra) {
-  var W = woLoad_(), r = W.r[i].slice(), before = W.r[i].slice(4), s = Number(r[4]) || 0, st = String(r[5] || 'wait'), x = extra || {}, min = null, caused = '', step = s, action, box = '';
+  var W = woLoad_(), dl = woTrialO_(W.o[W.oidx[W.r[i][1]]] || []) ? function () {} : daily_, r = W.r[i].slice(), before = W.r[i].slice(4), s = Number(r[4]) || 0, st = String(r[5] || 'wait'), x = extra || {}, min = null, caused = '', step = s, action, box = '';
   if (act === 'RECV') {
     if (st !== 'wait' || s >= WO_RACK) return r[0] + ' is ' + woSay_(r) + '.';
     r[5] = 'recv'; r[10] = t; action = 'Received';
@@ -954,10 +976,10 @@ function woOne_(ev, t, i, who, act, extra) {
   r[6] = who; r[7] = t;
   woSet_(i, r);
   W.prod.push(prodRow_(ev, t, who, r, step, action, { id: x.id, min: min, box: box, caused: caused, station: x.station, before: before, after: woState_(r) }));
-  if (act === 'RECV') daily_(t, who, s, 4, 1);
-  if (act === 'DONE') daily_(t, who, s, 5, 1, min);
-  if (action === 'Rack-in' || action === 'Ready') daily_(t, who, WO_RACK, 5, 1); // the last step after Packing counts once per net
-  if (caused) daily_(t, caused, act === 'BACK' ? Math.round(Number(ev.to)) : s - 1, act === 'BACK' ? 9 : 8, 1);
+  if (act === 'RECV') dl(t, who, s, 4, 1);
+  if (act === 'DONE') dl(t, who, s, 5, 1, min);
+  if (action === 'Rack-in' || action === 'Ready') dl(t, who, WO_RACK, 5, 1); // the last step after Packing counts once per net
+  if (caused) dl(t, caused, act === 'BACK' ? Math.round(Number(ev.to)) : s - 1, act === 'BACK' ? 9 : 8, 1);
   if (act === 'RACKIN') { // into stock, the same way as IN: the total and the box number go up
     stock_(r[3], '', 1, 'add', 'Rack-in ' + r[0], t);
     countAdd_(box, r[3], '', 1, false, t, who, ev.id, 'In boxes');
@@ -970,6 +992,7 @@ function woOne_(ev, t, i, who, act, extra) {
 function woApply_(ev, me, station) {
   var t = ev.t ? new Date(ev.t) : new Date(), W = woLoad_();
   ev.who = me.id;
+  if (me.level !== 'Owner' && woTrialEv_(ev, W)) return ev.code ? 'Work order net ' + ev.code + ' not found.' : 'Work order ' + (ev.order || '') + ' not found.'; // trial orders: the owner's only
   if (ev.type === 'WOSTEP') {
     var c = woParse_(ev.code), i = c ? W.idx[c.base] : null;
     if (i == null) { var ol = cusOldOf_(String(ev.code || '').trim()); return ol ? 'Changed: ' + ev.code + ' is an old label. Use the CH' + ol.ch + ' label (' + ol.code + ').' : 'Work order net ' + (ev.code || '') + ' not found.'; }
@@ -1159,7 +1182,7 @@ function woDelete_(ev, me, t, station) {
   if (!String(ev.reason || '').trim()) return 'Say why the work orders are deleted.';
   woFlush_(); // earlier scans in this same call are written first
   var W = woLoad_(), want = {};
-  if (ev.all) W.o.forEach(function (o) { if (o[0]) want[o[0]] = 1; });
+  if (ev.all) W.o.forEach(function (o) { if (o[0] && (me.level === 'Owner' || !woTrialO_(o))) want[o[0]] = 1; });
   else (ev.orders || []).forEach(function (id) { if (W.oidx[String(id)] != null) want[String(id)] = 1; });
   var ids = Object.keys(want).sort();
   if (!ids.length) return ev.all ? 'There are no work orders to delete.' : 'Those work orders are not there any more.';
@@ -1204,7 +1227,7 @@ function woDelete_(ev, me, t, station) {
   var restarted = false;
   if (cusGone.length) cusWrite_(cusGone); // the order can be sent to production again from the order sheet
   if (ev.restart && !keepO.length) { PropertiesService.getScriptProperties().setProperty('WO_SEQ_MQD', '0'); restarted = true; }
-  sheet_('Scans').appendRow([ev.id, t, 'WODEL', me.id, who, ids.length > 3 ? ids[0] + ' … ' + ids[ids.length - 1] : ids.join(', '), '', '', ids.length, '',
+  if (!ev.quiet) sheet_('Scans').appendRow([ev.id, t, 'WODEL', me.id, who, ids.length > 3 ? ids[0] + ' … ' + ids[ids.length - 1] : ids.join(', '), '', '', ids.length, '',
     '', 'Deleted ' + ids.length + ' work order(s), ' + nNets + ' nets' + (nRacked ? ', ' + nRacked + ' racked: ' + (ev.stockOff ? off + ' taken off stock' : 'stock kept') : '') + (keepHist ? ', step history kept' : '') + (restarted ? ', numbers start again at WOMQD001' : '') + ' · reason: ' + why, station, why]);
   return null;
 }
@@ -1304,6 +1327,7 @@ function woRead_(me) {
   var W = woLoad_(), now = Date.now(), out = [];
   W.o.forEach(function (o) {
     if (!o[0]) return;
+    if (woTrialO_(o) && me.level !== 'Owner') return; // trial work orders (Amazon orders, version 23): the owner's only
     var fin = o[8] ? new Date(o[8]).getTime() : 0;
     var apart = Number(o[16]) > 0; // nets kept apart for FBA, bulk or hold: shown until they are shipped
     if (String(o[7]) === 'done' && now - fin > 30 * 864e5 && !apart) return;
@@ -1486,7 +1510,7 @@ function cusSend_(me, body) {
   var pick = (body.pick || []).slice(0, CUS_MAX_ORDERS); if (!pick.length) return { ok: false, error: 'Tick the orders to send.' };
   var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
   var seq = PropertiesService.getScriptProperties(), subs = [], nets = [], lines = {}, keys = [], used = {}, due = 0, uses = [];
-  W.o.forEach(function (a) { (cusSubs_(a) || []).forEach(function (c) { var u = used[c.key] = used[c.key] || { n: 0, top: 0 }; u.n++; u.top = Math.max(u.top, cusTop_(c)); }); });
+  W.o.forEach(function (a) { (cusSubs_(a) || []).forEach(function (c) { var u = used[c.key] = used[c.key] || { n: 0, top: 0 }; if (!c.amz) u.n++; u.top = Math.max(u.top, cusTop_(c)); }); }); // Amazon window nets (version 23) only keep the numbers apart
   pick.forEach(function (p) {
     var o = x.orders.filter(function (a) { return a.tab === p.tab && a.row === Number(p.row) && a.id === p.id; })[0];
     if (!o) { refused.push({ id: p.id, why: 'Not Ready in the sheet any more, already sent, or the rows moved. Check the order sheet again.' }); return; }
@@ -1539,7 +1563,7 @@ function cusTrack_(o, t) { // a custom order changed: write the new status of ea
     (WO_.cus = WO_.cus || []).push({ c: sb, text: txt });
   });
   if (!ch) return;
-  var c0 = cusOf_(o); o[20] = JSON.stringify(c0.subs ? { cw: 1, subs: subs } : (delete subs[0].n0, delete subs[0].old, subs[0]));
+  var c0 = cusOf_(o); o[20] = JSON.stringify(c0.subs ? (c0.subs = subs, c0) : (delete subs[0].n0, delete subs[0].old, subs[0]));
 }
 // a manager takes nets out of a custom order (a customer cancelled them): ev.order, ev.codes (barcodes), ev.reason. The order gets smaller;
 // a customer order with no net left goes back to the order sheet (its App status is cleared, so it can be sent again). Rows go to "WO deleted".
@@ -1561,7 +1585,7 @@ function woNetDel_(ev, me, t, station) {
   rewrite_('WO nets', keep, WO_N);
   if (left.length) {
     o[3] = left.length; o[1] = ks.length === 1 ? ks[0] : 'MIX'; o[2] = ks.length === 1 ? '' : ks.length + ' sizes'; o[15] = ks.map(function (k) { return k + ':' + lines[k]; }).join(',');
-    var c0 = cusOf_(o); o[20] = JSON.stringify(c0.subs ? { cw: 1, subs: subs } : c0);
+    var c0 = cusOf_(o); o[20] = JSON.stringify(c0.subs ? (c0.subs = subs, c0) : c0);
     var W2 = woLoad_(), oj = W2.oidx[o[0]]; W2.o[oj] = o; W2.odirty[oj] = 1;
   } else { bak.push([t, who, why, 'Work orders', JSON.stringify(o)]); var W3 = woLoad_(); rewrite_('Work orders', W3.o.filter(function (x) { return x[0] && String(x[0]) !== String(o[0]); }), WO_O); WO_ = null; }
   ensureRows_(B, bl + 1 + bak.length); B.getRange(bl + 1, 1, bak.length, 5).setValues(bak);
@@ -1635,7 +1659,7 @@ function cusChange_(me, body) {
   row[3] = all.length; row[1] = ks.length === 1 ? ks[0] : 'MIX'; row[2] = ks.length === 1 ? '' : ks.length + ' sizes'; row[15] = ks.map(function (id) { return id + ':' + per[id]; }).join(',');
   woOrderCount_(d.cw, t); // counts (an added net opens the order again); its App status words are replaced just below
   var txt = 'Changed · CH' + ch + ' · ' + codes.length + ' new label' + (codes.length > 1 ? 's' : '') + ' · ' + d.cw + ' · ' + Utilities.formatDate(t, Session.getScriptTimeZone(), 'dd MMM HH:mm');
-  sb.rows = o.rows || sb.rows; sb.st = txt; row[20] = JSON.stringify({ cw: 1, subs: c0.subs }); W.odirty[oi] = 1;
+  sb.rows = o.rows || sb.rows; sb.st = txt; row[20] = JSON.stringify(c0); W.odirty[oi] = 1;
   var say = 'Changed CH' + ch + ' ' + o.id + ': ' + (wasText.join('; ') || '') + (d.ship ? (wasText.length ? '; ' : '') + 'ship date ' + d.ship.was + ' -> ' + d.ship.now : '');
   W.prod.push(['CH-' + d.cw + '-' + sb.key + '-' + ch, t, me.id, workerName_(me.id), d.cw, '', row[1], '', say.slice(0, 480), '', '', '', '', me.id, body.station || '', '', '', '']);
   sheet_('Scans').appendRow(['CH-' + d.cw + '-' + sb.key + '-' + ch, t, 'WOCHANGE', me.id, workerName_(me.id), d.cw, '', '', codes.length, '', '', say.slice(0, 480), body.station || '', '']);
@@ -1724,6 +1748,7 @@ function cusWrite_(list) {
     var ss = SpreadsheetApp.openById(cfg.id), tabs = {};
     list.forEach(function (u) {
       var c = u.c, tab = tabs[c.src];
+      if (c.amz) return; // Amazon window nets (version 23) are not in the order sheet
       if (!tab) {
         var sh = ss.getSheetByName(c.src); if (!sh) return;
         var wd = sh.getLastColumn(), hdr = sh.getRange(1, 1, 1, wd).getDisplayValues()[0], cols = cusCols_(hdr);
@@ -1736,4 +1761,285 @@ function cusWrite_(list) {
       c.rows.forEach(function (r) { tab.sh.getRange(r + shift, tab.cols.app + 1).setValue(u.text); });
     });
   } catch (e) {}
+}
+
+// ---------- Amazon orders (version 23, owner 13 Dec 2026) ----------
+// Built hidden: in Trial only the Owner sees the page and Code.gs refuses everyone else. The owner later opens it to managers
+// (who can give it to any worker) or to everyone. Amazon data comes from the office PC (the owner's SP-API app) when someone taps
+// Refresh: the PC asks amazonFeedWanted every 20 s and posts the reports (amazonFeed). Only the columns in TABS are kept.
+var AMZ_REPORTS = { WAITING_FOR_PICKUP: { tab: 'Amazon waiting', k: 'W' }, UNSHIPPED: { tab: 'Amazon unshipped', k: 'U' }, PICKED_UP: { tab: 'Amazon picked up', k: 'P' } };
+var AMZ_MODES = ['trial', 'managers', 'everyone'];
+var AMZ_WANT_MIN = 15;  // a refresh the PC has not answered after this long is forgotten
+var AMZ_COL = { BK: 'BLACK', WH: 'WHITE', GR: 'GREY', CR: 'CREAM', YW: 'YELLOW' };
+function amzProp_(k, d) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(k) || '') || d; } catch (e) { return d; } }
+function amzPut_(k, v) { PropertiesService.getScriptProperties().setProperty(k, JSON.stringify(v)); }
+function amzCfg_() { var c = amzProp_('AMZ_CFG', {}); if (AMZ_MODES.indexOf(c.mode) < 0) c.mode = 'trial'; c.rights = c.rights || []; c.stock = c.stock || {}; return c; }
+function amzState_() { var s = amzProp_('AMZ_STATE', {}); s.got = s.got || {}; s.gen = s.gen || {}; s.rows = s.rows || {}; return s; }
+function amzTrial_() { return amzCfg_().mode === 'trial'; }
+function amzCan_(me) { // who may open Amazon orders
+  if (me.level === 'Owner') return true;
+  var c = amzCfg_();
+  if (c.mode === 'everyone') return true;
+  return c.mode === 'managers' && (atLeast_(me.level, 'Manager') || c.rights.indexOf(me.id) >= 0);
+}
+function amzManage_(me) { return me.level === 'Owner' || (!amzTrial_() && atLeast_(me.level, 'Manager')); } // the stock switch and who has the page
+function amzBrief_(me) { if (!amzCan_(me)) return null; var c = amzCfg_(); return { access: true, mode: c.mode, manage: amzManage_(me) }; }
+function amzLog_(who, what) { sheet_('Amazon log').appendRow([new Date(), who, String(what).slice(0, 300)]); }
+function woTrialO_(o) { var c = cusOf_(o); return !!(c && c.trial); }
+function woTrialEv_(ev, W) { // does this work order event touch a trial order?
+  var ids = [];
+  if (ev.order) ids.push(String(ev.order));
+  (ev.orders || []).forEach(function (x) { ids.push(String(x)); });
+  [ev.code].concat(ev.codes || []).forEach(function (c) { if (!c) return; var p = woParse_(c), i = p ? W.idx[p.base] : null; if (i != null) ids.push(String(W.r[i][1])); });
+  return ids.some(function (id) { var oi = W.oidx[id]; return oi != null && woTrialO_(W.o[oi]); });
+}
+// the office PC: { action: amazonFeedWanted | amazonFeed | amazonFeedFailed, key, report, generatedAt, rows }
+function amzFeed_(body) {
+  var key = PropertiesService.getScriptProperties().getProperty('AMZ_KEY') || '';
+  if (!key || String(body.key || '') !== key) return { ok: false, error: 'Wrong feed key.' };
+  var st = amzState_(), now = Date.now();
+  if (body.action === 'amazonFeedWanted') {
+    PropertiesService.getScriptProperties().setProperty('AMZ_SEEN', new Date().toISOString());
+    var w = st.want ? new Date(st.want).getTime() : 0, open = w && now - w < AMZ_WANT_MIN * 6e4, got = function (k) { return st.got[k] && new Date(st.got[k]).getTime() >= w; };
+    if (!open || (got('W') && got('U'))) return { ok: true, want: false, reports: [] };
+    var reps = ['WAITING_FOR_PICKUP', 'UNSHIPPED'];
+    if (!st.got.P || day_(new Date(st.got.P)) !== day_(new Date())) reps.push('PICKED_UP'); // yesterday's pickups: on the first refresh of the day
+    return { ok: true, want: true, since: st.want, reports: reps };
+  }
+  if (body.action === 'amazonFeedFailed') {
+    st.fail = { at: new Date().toISOString(), report: String(body.report || '').slice(0, 40), why: String(body.why || body.error || '').slice(0, 300) };
+    amzPut_('AMZ_STATE', st); amzLog_('Office PC', 'Could not get ' + st.fail.report + ': ' + st.fail.why);
+    return { ok: true };
+  }
+  if (body.action === 'amazonFeed') return amzStore_(body.report, body.rows, 'Office PC', body.generatedAt);
+  return { ok: false, error: 'Unknown action.' };
+}
+// keep the latest copy of one report, only the columns the app needs (never the buyer's name, phone, e-mail or address)
+function amzStore_(report, rows, by, gen) {
+  var R = AMZ_REPORTS[String(report || '')]; if (!R) return { ok: false, error: 'Unknown report ' + report + '.' };
+  if (!Array.isArray(rows)) return { ok: false, error: 'rows must be a list.' };
+  if (rows.length > 20000) return { ok: false, error: 'Too many rows.' };
+  var cols = TABS[R.tab], out = [];
+  rows.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    var low = {}; Object.keys(x).forEach(function (k) { low[String(k).toLowerCase().trim()] = x[k]; });
+    if (!String(low['order-id'] || '').trim()) return;
+    out.push(cols.map(function (c) { var v = low[c]; return v == null ? '' : String(v).trim().slice(0, 100); }));
+  });
+  rewrite_(R.tab, out, cols.length);
+  var st = amzState_(); st.got[R.k] = new Date().toISOString(); st.gen[R.k] = String(gen || '').slice(0, 40); st.rows[R.k] = out.length;
+  if (R.k !== 'P') st.fail = null;
+  amzPut_('AMZ_STATE', st);
+  amzLog_(by, report + ': ' + out.length + ' rows');
+  return { ok: true, v: VERSION, rows: out.length };
+}
+function amzStatus_() { var st = amzState_(); st.seen = PropertiesService.getScriptProperties().getProperty('AMZ_SEEN') || ''; return st; }
+// "MQ-60x90-BK", "MQW-60x90-BK" -> window net; feet sizes (both sides under 11) are ready stock from FBA production, never made here
+function amzSku_(sku) {
+  var m = /^(MQW?)-(\d+(?:\.\d+)?)[xX](\d+(?:\.\d+)?)-(BK|WH|GR|CR|YW)$/.exec(String(sku || '').trim().toUpperCase());
+  if (!m) return null;
+  var h = Number(m[2]), w = Number(m[3]);
+  return { pre: m[1], h: h, w: w, col: AMZ_COL[m[4]], c2: m[4], feet: h < 11 && w < 11, vel: Math.round(((h + w) * 2 + 13) * 10) };
+}
+function amzShip_(s) { // "2026-12-15T23:59:59+05:30" -> "15 Dec 2026" (custom labels read it as "15 Dec")
+  var m = /(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); if (!m) return String(s || '').slice(0, 20);
+  return Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + m[1];
+}
+function amzRows_(tab) { var cols = TABS[tab]; return rows_(tab).filter(function (r) { return r[0]; }).map(function (r) { var o = {}; cols.forEach(function (c, i) { o[c] = String(r[i] == null ? '' : r[i]); }); return o; }); }
+// orders in the custom order sheet (Amazon numbers only): what the team wrote, never names, phones or addresses
+function amzCustom_(want) {
+  var cfg = cusCfg_(), out = {}; if (!cfg.id) return out;
+  var ss; try { ss = SpreadsheetApp.openById(cfg.id); } catch (e) { return out; }
+  (cfg.tabs || []).forEach(function (tab) {
+    var sh = ss.getSheetByName(tab); if (!sh) return;
+    var n = sh.getLastRow(), wd = sh.getLastColumn(); if (n < 2) return;
+    var v = sh.getRange(1, 1, n, wd).getDisplayValues(), c = cusCols_(v[0]); if (c.id < 0 || c.h < 0) return;
+    var cell = function (r, k) { return c[k] >= 0 ? String(r[c[k]] == null ? '' : r[c[k]]).trim() : ''; }, cur = null;
+    for (var i = 1; i < n; i++) {
+      var r = v[i], raw = cell(r, 'id'), hv = cell(r, 'h'), wv = cell(r, 'w');
+      if (raw) { var k = cusKey_(raw); cur = want[k.id] && !out[k.id] ? (out[k.id] = { tab: tab, prod: cell(r, 'prod'), app: cell(r, 'app'), ship: cell(r, 'ship'), lines: [] }) : null; }
+      else if (!hv && !wv) { if (String(r[0] || '').trim()) cur = null; continue; }
+      if (cur && (hv || wv)) {
+        cur.lines.push({ h: hv, w: wv, unit: cell(r, 'unit').toUpperCase(), col: cell(r, 'col').toUpperCase(), qty: cell(r, 'uq'), type: c.type >= 0 ? cell(r, 'type') : '' });
+        if (!cur.prod) cur.prod = cell(r, 'prod'); if (!cur.app) cur.app = cell(r, 'app');
+      }
+    }
+  });
+  return out;
+}
+function amzStock_() { // window stock in cm: the "Inventory(CM)" sheet the team keeps until the window racks are live (size down, colours across)
+  var cfg = amzCfg_().stock, out = {}; if (!cfg.id) return { error: 'No stock sheet set.' };
+  try {
+    var sh = SpreadsheetApp.openById(cfg.id).getSheetByName(cfg.tab || 'Inventory(CM)'); if (!sh) return { error: 'No tab ' + (cfg.tab || 'Inventory(CM)') + ' in the stock sheet.' };
+    var n = sh.getLastRow(), wd = sh.getLastColumn(); if (n < 2) return { stock: out };
+    var v = sh.getRange(1, 1, n, wd).getDisplayValues(), hdr = v[0].map(function (x) { return String(x).trim().toUpperCase(); });
+    for (var i = 1; i < n; i++) {
+      var sz = String(v[i][0] || '').trim().toLowerCase().replace(/\s+/g, ''); if (!/^\d+(\.\d+)?x\d+(\.\d+)?$/.test(sz)) continue;
+      for (var j = 1; j < wd; j++) if (AMZ_COL[hdr[j]]) out[sz + '-' + hdr[j]] = Math.max(0, Math.round(Number(String(v[i][j]).replace(/,/g, '')) || 0));
+    }
+    return { stock: out };
+  } catch (e) { return { error: 'The app cannot open the stock sheet.' }; }
+}
+// sent to production / handed over: rows of the current mode only (trial rows while in Trial, real rows after)
+function amzSent_(W) {
+  var trial = amzTrial_(), since = Date.now() - 60 * 864e5;
+  return rows_('Amazon sent').filter(function (r) { return r[0] && (String(r[8]) === 'yes') === trial && new Date(r[0]).getTime() > since && W.oidx[String(r[6])] != null; })
+    .map(function (r) { return { t: iso_(r[0]), by: String(r[1]), order: String(r[2]), item: String(r[3]), sku: String(r[4]), qty: Number(r[5]) || 0, wo: String(r[6]), ship: String(r[7]) }; });
+}
+function amzHandRows_() {
+  var trial = amzTrial_(), since = Date.now() - 4 * 864e5;
+  return rows_('Amazon hand over').filter(function (r) { return r[0] && !r[8] && (String(r[6]) === 'yes') === trial && new Date(r[1]).getTime() > since; })
+    .map(function (r) { return { id: String(r[0]), t: iso_(r[1]), by: String(r[2]), trk: String(r[3]), order: String(r[4]), day: String(r[5]), nets: String(r[7] || '') }; });
+}
+function amzRead_(me) {
+  if (!amzCan_(me)) return { ok: false, error: 'Amazon orders are not open for you.' };
+  var cfg = amzCfg_(), W = woLoad_(), rep = {}, want = {};
+  Object.keys(AMZ_REPORTS).forEach(function (k) { var R = AMZ_REPORTS[k]; rep[R.k] = { cols: TABS[R.tab], rows: rows_(R.tab).filter(function (r) { return r[0]; }).map(function (r) { return r.map(String); }) }; });
+  rep.W.rows.concat(rep.U.rows).forEach(function (r) { want[r[0]] = 1; });
+  var x = { ok: true, v: VERSION, mode: cfg.mode, owner: me.level === 'Owner', manage: amzManage_(me), admin: atLeast_(me.level, 'Admin'), trial: cfg.mode === 'trial',
+    check: !!cfg.check, checkBy: cfg.checkBy || '', checkAt: cfg.checkAt || '', stockSet: !!cfg.stock.id, stockTab: cfg.stock.tab || '', state: amzStatus_(), reports: rep,
+    custom: amzCustom_(want), sent: amzSent_(W), hand: amzHandRows_(), at: new Date().toISOString() };
+  if (x.manage) x.rights = cfg.rights;
+  if (me.level === 'Owner') x.key = PropertiesService.getScriptProperties().getProperty('AMZ_KEY') || '';
+  if (cfg.check) { var s = amzStock_(); x.stock = s.stock || null; x.stockErr = s.error || ''; }
+  return x;
+}
+function amzAction_(me, body) {
+  var a = String(body.action), cfg = amzCfg_(), t = new Date();
+  if (a === 'amzset') { // the owner: who sees the page, and the office PC's feed key
+    if (me.level !== 'Owner') return { ok: false, error: 'Only the owner can change this.' };
+    var out = { ok: true, v: VERSION };
+    if (body.mode != null) {
+      if (AMZ_MODES.indexOf(body.mode) < 0) return { ok: false, error: 'Pick Trial, Managers or Everyone.' };
+      if (body.mode !== 'trial' && cfg.mode === 'trial' && amzTrialCount_() > 0) return { ok: false, error: 'Delete the trial data first, so the team never sees trial work orders.' };
+      if (body.mode !== cfg.mode) amzLog_(me.id, 'Amazon orders open to: ' + body.mode);
+      cfg.mode = body.mode; amzPut_('AMZ_CFG', cfg);
+    }
+    if (body.newKey) { var k = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); PropertiesService.getScriptProperties().setProperty('AMZ_KEY', k); out.key = k; amzLog_(me.id, 'New office PC feed key'); }
+    out.mode = cfg.mode;
+    return out;
+  }
+  if (a === 'amzstock') { // an admin: the window stock sheet (cm sizes) until the window racks are live
+    if (!atLeast_(me.level, 'Admin')) return { ok: false, error: 'Only an admin can set the stock sheet.' };
+    var id = String(body.id || '').trim(), m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(id); if (m) id = m[1];
+    if (id && !/^[A-Za-z0-9_-]{20,}$/.test(id)) return { ok: false, error: 'Paste the stock sheet link.' };
+    cfg.stock = id ? { id: id, tab: String(body.tab || 'Inventory(CM)').trim().slice(0, 60) } : {};
+    amzPut_('AMZ_CFG', cfg);
+    if (id) { var sk = amzStock_(); if (sk.error) return { ok: false, error: sk.error }; return { ok: true, v: VERSION, sizes: Object.keys(sk.stock).length }; }
+    return { ok: true, v: VERSION };
+  }
+  if (!amzCan_(me)) return { ok: false, error: 'Amazon orders are not open for you.' };
+  if (a === 'amzrefresh') {
+    var st = amzState_(); st.want = t.toISOString(); st.wantBy = me.id; st.fail = null; amzPut_('AMZ_STATE', st);
+    return { ok: true, v: VERSION, state: amzStatus_() };
+  }
+  if (a === 'amzload') return amzStore_(body.report, body.rows, me.id, 'file');
+  if (a === 'amzcheck' || a === 'amzright') {
+    if (!amzManage_(me)) return { ok: false, error: 'Only a manager can change this.' };
+    if (a === 'amzcheck') { cfg.check = !!body.on; cfg.checkBy = workerName_(me.id); cfg.checkAt = t.toISOString(); amzPut_('AMZ_CFG', cfg); amzLog_(me.id, cfg.check ? 'Check stock' : 'Send all cm sizes to production'); return { ok: true, v: VERSION, check: cfg.check }; }
+    var who = badge_(body.id); if (!findRow_('Workers', who)) return { ok: false, error: 'Unknown employee number ' + body.id + '.' };
+    cfg.rights = cfg.rights.filter(function (x) { return x !== who; }); if (body.on) cfg.rights.push(who);
+    amzPut_('AMZ_CFG', cfg); amzLog_(me.id, (body.on ? 'Gave' : 'Took back') + ' Amazon orders: ' + who);
+    return { ok: true, v: VERSION, rights: cfg.rights };
+  }
+  if (a === 'amzsend') return amzSend_(me, body, t);
+  if (a === 'amztrialdel') {
+    if (me.level !== 'Owner') return { ok: false, error: 'Only the owner can delete trial data.' };
+    return amzTrialDel_(me, t);
+  }
+  return { ok: false, error: 'Unknown action.' };
+}
+function amzTrialCount_() { var W = woLoad_(), n = W.o.filter(function (o) { return o[0] && woTrialO_(o); }).length; return n + rows_('Amazon sent').concat(rows_('Amazon hand over')).filter(function (r) { return r[0] && (String(r[8]) === 'yes' || String(r[6]) === 'yes'); }).length; }
+function amzNextAw_() { // AW001, AW002 ... Amazon window work orders
+  var W = woLoad_(), pr = PropertiesService.getScriptProperties(), no = Number(pr.getProperty('WO_SEQ_AW')) || 0;
+  W.o.forEach(function (o) { var m = /^AW(\d+)$/.exec(String(o[0])); if (m) no = Math.max(no, Number(m[1])); });
+  pr.setProperty('WO_SEQ_AW', String(++no));
+  return 'AW' + pad_(no, 3);
+}
+// send the ticked window lines of the Unshipped report to production: body.lines = [{ order, item }]. One AW work order, one label per net,
+// the same label as a custom window net (size, colour, ship date, velcro roll). Checked again here: in the latest report, a cm size,
+// not a custom order, not sent before.
+function amzSend_(me, body, t) {
+  var W = woLoad_(), req = String(body.req || ''), trial = amzTrial_(), out = [], refused = [];
+  if (req) { W.o.forEach(function (o) { if (String(o[12]) === req) { var x = woOrderOut_(o); x.nets = woNetsOut_(o[0]); out.push(x); } }); if (out.length) return { ok: true, v: VERSION, orders: out, refused: [], again: true }; }
+  var lines = (body.lines || []).slice(0, 1000); if (!lines.length) return { ok: false, error: 'Tick the nets to send.' };
+  var U = {}, ids = {}; amzRows_('Amazon unshipped').forEach(function (r) { U[r['order-id'] + '|' + r['order-item-id']] = r; ids[r['order-id']] = 1; });
+  var cus = amzCustom_(ids), sent = {}; amzSent_(W).forEach(function (s) { sent[s.order + '|' + s.item] = s.wo; });
+  var used = {}; W.o.forEach(function (o) { (cusSubs_(o) || []).forEach(function (c) { used[c.key] = Math.max(used[c.key] || 0, cusTop_(c)); }); });
+  var subs = {}, order = [], nets = [], ls = {}, keys = [], rows = [], due = 0;
+  lines.forEach(function (l) {
+    var k = String(l.order || '') + '|' + String(l.item || ''), u = U[k], sk = u && amzSku_(u.sku), q = u ? Math.round(Number(u['quantity-to-ship'] || u['quantity-purchased']) || 0) : 0;
+    if (!u) { refused.push({ order: l.order, why: 'Not in the latest Unshipped report. Refresh Amazon data.' }); return; }
+    if (!sk) { refused.push({ order: l.order, why: u.sku + ' is not a window net.' }); return; }
+    if (sk.feet) { refused.push({ order: l.order, why: u.sku + ' is a feet size: ready stock, not made here.' }); return; }
+    if (sent[k]) { refused.push({ order: l.order, why: 'Already sent in ' + sent[k] + '.' }); return; }
+    if (cus[u['order-id']]) { refused.push({ order: l.order, why: 'In the custom order sheet: send it from Custom size orders.' }); return; }
+    if (q < 1) { refused.push({ order: l.order, why: 'Nothing left to ship.' }); return; }
+    if (nets.length + q > WO_MAX) { refused.push({ order: l.order, why: 'One work order holds up to ' + WO_MAX + ' nets: send this one next time.' }); return; }
+    var id = u['order-id'], key = id.replace(/\D/g, '');
+    if (!/^\d{17}$/.test(key)) { refused.push({ order: id, why: 'Not an Amazon order number.' }); return; }
+    var sb = subs[id];
+    if (!sb) { sb = subs[id] = { src: '@amazon', amz: 1, id: id, key: key, off: used[key] || 0, n0: 0, rep: 0, ship: amzShip_(u['promise-date']), rows: [], st: '', items: [] }; order.push(id); }
+    var net = 'CU-W-' + sk.h + 'x' + sk.w + '-CM-' + sk.col + '-' + sk.vel + '-C';
+    if (!ls[net]) { ls[net] = { net: net, qty: 0, netName: '' }; keys.push(net); } ls[net].qty += q;
+    for (var c = 0; c < q; c++) nets.push({ net: net, code: key + pad_(sb.off + (++sb.n0), 3), ref: id });
+    sb.items.push(String(l.item)); used[key] = sb.off + sb.n0;
+    var st = cusShipT_(sb.ship); if (st && (!due || st < due)) due = st;
+    rows.push([t, me.id, id, String(l.item), u.sku, q, '', sb.ship, trial ? 'yes' : '', req]);
+  });
+  if (!order.length) return { ok: true, v: VERSION, orders: [], refused: refused };
+  var code = amzNextAw_(), custom = { cw: 1, amz: 1, subs: order.map(function (id) { return subs[id]; }) };
+  if (trial) custom.trial = 1;
+  var row = woNew_({ lines: keys.map(function (k) { return ls[k]; }), qty: nets.length, purpose: 'Custom', ref: '', note: (trial ? 'TRIAL · ' : '') + 'Amazon windows · ' + order.length + ' order' + (order.length > 1 ? 's' : '') + ' · ' + nets.length + ' net' + (nets.length > 1 ? 's' : ''), due: due ? new Date(due).toISOString() : '' },
+    t, me, req, { id: 'AW-', station: body.station || '', code: code, custom: custom, nets: nets });
+  rows.forEach(function (r) { r[6] = code; });
+  var S = sheet_('Amazon sent'), last = S.getLastRow(); ensureRows_(S, last + 1 + rows.length); txt_(S, 'Amazon sent', last + 1, rows.length); S.getRange(last + 1, 1, rows.length, rows[0].length).setValues(rows);
+  amzLog_(me.id, (trial ? 'TRIAL ' : '') + code + ': ' + nets.length + ' window nets to production');
+  var o = woOrderOut_(row); o.nets = woNetsOut_(code); out.push(o);
+  return { ok: true, v: VERSION, orders: out, refused: refused };
+}
+// hand over at pickup: AMZHAND { trk, order } one parcel; AMZUNHAND { undoes } takes one back. Not in Trial: ready custom nets of that order are Shipped.
+function amzEvent_(ev, me, station) {
+  if (!amzCan_(me)) return 'Amazon orders are not open for you.';
+  if (findRow_('Amazon hand over', ev.id)) return null; // saved twice: once is enough
+  var t = ev.t ? new Date(ev.t) : new Date(), H = sheet_('Amazon hand over'), trial = amzTrial_(), W = woLoad_();
+  ev.who = me.id;
+  if (ev.type === 'AMZHAND') {
+    var trk = String(ev.trk || '').trim().slice(0, 60), id = String(ev.order || '').trim().slice(0, 40); if (!trk && !id) return 'Scan the parcel.';
+    var shipped = [];
+    if (!trial && /^\d{3}-\d{7}-\d{7}$/.test(id)) {
+      var key = id.replace(/-/g, ''), k = 0;
+      W.r.forEach(function (r, i) {
+        var c = String(r[0]); if (!r[0] || c.length !== key.length + 3 || c.indexOf(key) !== 0 || String(r[5]) !== 'ready') return;
+        if (woTrialO_(W.o[W.oidx[r[1]]] || [])) return;
+        if (!woOne_(ev, t, i, me.id, 'SHIP', { id: ev.id + '#' + (++k), station: station })) shipped.push(c);
+      });
+    }
+    var hl = H.getLastRow(); ensureRows_(H, hl + 1); txt_(H, 'Amazon hand over', hl + 1, 1); // tracking numbers stay text
+    H.getRange(hl + 1, 1, 1, 9).setValues([[ev.id, t, me.id, trk, id, day_(t), trial ? 'yes' : '', shipped.join(','), '']]);
+    return null;
+  }
+  if (ev.type === 'AMZUNHAND') {
+    var hr = findRow_('Amazon hand over', ev.undoes); if (!hr) return 'That hand over is not saved.';
+    if (hr.values[8]) return null;
+    String(hr.values[7] || '').split(',').filter(Boolean).forEach(function (c) {
+      var i = W.idx[c]; if (i == null || String(W.r[i][5]) !== 'shipped') return;
+      var r = W.r[i].slice(), before = W.r[i].slice(4); r[5] = 'ready'; r[6] = me.id; r[7] = t; woSet_(i, r);
+      W.prod.push(prodRow_(ev, t, me.id, r, 6, 'Undo shipped', { id: ev.id + '#' + c, station: station, before: before, after: woState_(r) }));
+      woOrderUpdate_(String(r[1]), t);
+    });
+    H.getRange(hr.row, 9).setValue(t);
+    return null;
+  }
+  return 'Unknown Amazon scan.';
+}
+function amzTrialDel_(me, t) { // the owner: every trial work order, send and hand over goes (labels stop working)
+  var W = woLoad_(), ids = W.o.filter(function (o) { return o[0] && woTrialO_(o); }).map(function (o) { return String(o[0]); });
+  if (ids.length) { var why = woDelete_({ id: 'AMZDEL-' + t.getTime(), orders: ids, reason: 'Delete Amazon trial data', quiet: 1 }, me, t, ''); if (why) return { ok: false, error: why }; }
+  WO_ = null;
+  var S = rows_('Amazon sent').filter(function (r) { return r[0] && String(r[8]) !== 'yes'; }), H = rows_('Amazon hand over').filter(function (r) { return r[0] && String(r[6]) !== 'yes'; });
+  rewrite_('Amazon sent', S, TABS['Amazon sent'].length); rewrite_('Amazon hand over', H, TABS['Amazon hand over'].length);
+  if (!woLoad_().o.some(function (o) { return /^AW\d+$/.test(String(o[0])); })) PropertiesService.getScriptProperties().setProperty('WO_SEQ_AW', '0');
+  amzLog_(me.id, 'Deleted trial data: ' + ids.length + ' work orders');
+  return { ok: true, v: VERSION, orders: ids.length };
 }
