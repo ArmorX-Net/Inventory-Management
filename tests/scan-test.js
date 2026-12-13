@@ -525,11 +525,11 @@ const STEPS = [
   {
     const pa = await browser.newPage({ viewport: { width: 390, height: 844 } });
     pa.on('pageerror', (e) => errors.push(e.message));
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date().toISOString(), later = new Date(Date.now() + 1000).toISOString();
     const rep = (cols, rs) => ({ cols, rows: rs.map((o) => cols.map((c) => o[c] || '')) });
     const WC = ['order-id', 'tracking-id', 'expected-ship-date', 'sku', 'quantity-purchased', 'package-identifier', 'pickup-slot', 'order-item-id', 'verge-of-cancellation', 'verge-of-lateshipment'];
     const UC = ['order-id', 'order-item-id', 'purchase-date', 'promise-date', 'sku', 'quantity-purchased', 'quantity-to-ship', 'ship-service-level', 'is-prime', 'fulfilled-by', 'verge-of-cancellation', 'verge-of-lateshipment'];
-    const amzData = { ok: true, v: 23, mode: 'trial', trial: true, owner: true, manage: true, admin: true, check: false, key: 'k'.repeat(64), state: { want: nowIso, got: { W: nowIso, U: nowIso }, seen: nowIso },
+    const amzData = { ok: true, v: 24, mode: 'trial', trial: true, owner: true, manage: true, admin: true, check: false, key: 'k'.repeat(64), state: { want: nowIso, got: { W: later, U: later }, seen: nowIso },
       reports: { W: rep(WC, [
         { 'order-id': '171-0000001-0000001', 'tracking-id': 'TRK001', sku: 'MQ-60x90-BK', 'quantity-purchased': '2' },
         { 'order-id': '171-0000002-0000002', 'tracking-id': 'TRK002', sku: 'NYL-BN-10x10-BK', 'quantity-purchased': '1' },
@@ -541,21 +541,21 @@ const STEPS = [
         { 'order-id': '403-1234567-7654321', 'order-item-id': '31', 'promise-date': '2026-12-15', sku: 'MQW-44x31-WH', 'quantity-to-ship': '1' },
         { 'order-id': '171-0000007-0000007', 'order-item-id': '71', 'promise-date': '2026-12-16', sku: 'MQ-50x50-GR', 'quantity-to-ship': '1' }]), P: { cols: [], rows: [] } },
       custom: { '403-1234567-7654321': { tab: 'Amazon', prod: 'Ready', app: 'Sent to production · CW009', lines: [{ h: '44.5', w: '31', unit: 'IN', col: 'WHITE', qty: '1' }] } }, sent: [], hand: [] };
-    let posted = [], sendBody = null;
+    let posted = [], sendBody = null; const acts = [];
     await pa.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
     await pa.route(/script\.google\.com/, async (r) => {
       const q = r.request();
       if (q.method() === 'POST') {
         const b = JSON.parse(q.postData() || '{}');
-        if (b.action === 'amzsend') { sendBody = b; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, orders: [{ id: 'AW001', net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2, created: nowIso, by: 'Owner', due: '', state: 'open', purpose: 'Custom', ref: '', note: 'TRIAL', lines: [{ net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2 }],
+        if (b.action === 'amzsend') { sendBody = b; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 24, orders: [{ id: 'AW001', net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2, created: nowIso, by: 'Owner', due: '', state: 'open', purpose: 'Custom', ref: '', note: 'TRIAL', lines: [{ net: 'CU-W-60x90-CM-BLACK-3130-C', qty: 2 }],
           custom: { cw: 1, amz: 1, trial: 1, subs: [{ src: '@amazon', amz: 1, id: '171-0000005-0000005', key: '17100000050000005', off: 0, n0: 2, rep: 0, ship: '15 Dec 2026', rows: [] }] },
           nets: [[1, 0, 'wait', '', '', '', 1, 0, ['', '', '', '', ''], '', 'CU-W-60x90-CM-BLACK-3130-C', '', '171-0000005-0000005', '17100000050000005001'], [2, 0, 'wait', '', '', '', 1, 0, ['', '', '', '', ''], '', 'CU-W-60x90-CM-BLACK-3130-C', '', '171-0000005-0000005', '17100000050000005002']] }], refused: [] }) }); }
-        if (b.action) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, state: amzData.state }) });
+        if (b.action) { acts.push(b); return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 24, state: amzData.state, rows: (b.rows || []).length }) }); }
         posted = posted.concat(b.events || []);
         return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, saved: (b.events || []).map((e) => e.id), refused: [] }) });
       }
       if (/amz=1/.test(q.url())) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(amzData) });
-      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 23, me: { id: 'EMP-00', name: 'Owner', level: 'Owner' }, stock: {}, batches: [], workers: [{ id: 'EMP-00', name: 'Owner', role: 'Owner', level: 'Owner', active: true, pin: true }], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [],
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 24, me: { id: 'EMP-00', name: 'Owner', level: 'Owner' }, stock: {}, batches: [], workers: [{ id: 'EMP-00', name: 'Owner', role: 'Owner', level: 'Owner', active: true, pin: true }], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [],
         wo: { orders: [], rights: { me: true, ids: [] }, daily: [], left: [] }, amz: { access: true, mode: 'trial', manage: true }, at: nowIso }) });
     });
     const own = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-00.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-00', name: 'Owner', level: 'Owner' } });
@@ -563,6 +563,18 @@ const STEPS = [
     await pa.goto('file://' + path.join(__dirname, '..', 'index.html') + '#scan'); await pa.waitForSelector('#scanIn'); await pa.waitForTimeout(1200);
     await pa.evaluate(() => { location.hash = 'amazon'; }); await pa.waitForSelector('#amzIn');
     expect('v23: the owner opens Amazon orders; it says TRIAL and the data is green', /TRIAL/.test(await pa.textContent('h2')) && /up to date/.test(await pa.textContent('#amzSt')));
+    // v24 (owner 13 Dec 2026): every report can be loaded by hand from any PC; a wrong file loads nothing
+    expect('v24: the Amazon files box lists Waiting for pickup, Unshipped and Picked up, each with a Load button and a Seller Central link', (await pa.$$('.amz-files .amz-frow')).length === 3 && (await pa.$$('.amz-files [data-amz-load]')).length === 3 && (await pa.$$('.amz-files a[href*="sellercentral.amazon.in"]')).length === 3);
+    await pa.click('.amz-files summary');
+    const [fc] = await Promise.all([pa.waitForEvent('filechooser'), pa.click('[data-amz-load="W"]')]);
+    await fc.setFiles({ name: 'unshipped.txt', mimeType: 'text/plain', buffer: Buffer.from('order-id\torder-item-id\tpromise-date\tsku\tquantity-to-ship\tbuyer-name\n171-0000009-0000009\t9\t2026-12-15\tMQ-60x90-BK\t1\tSecret\n') });
+    await pa.waitForFunction(() => /Nothing was loaded/.test(document.body.textContent));
+    expect('v24: the Unshipped file chosen for Waiting for pickup is refused, nothing is sent', /looks like the Unshipped orders report/.test(await pa.textContent('#app')) && !acts.some((b) => b.action === 'amzload'));
+    const [fc2] = await Promise.all([pa.waitForEvent('filechooser'), pa.click('[data-amz-load="U"]')]);
+    await fc2.setFiles({ name: 'unshipped.txt', mimeType: 'text/plain', buffer: Buffer.from('order-id\torder-item-id\tpromise-date\tsku\tquantity-to-ship\tbuyer-name\n171-0000009-0000009\t9\t2026-12-15\tMQ-60x90-BK\t1\tSecret\n') });
+    await pa.waitForFunction(() => /report loaded/.test(document.body.textContent));
+    const ld = acts.find((b) => b.action === 'amzload');
+    expect('v24: the same file loaded as Unshipped is sent, without the buyer name', ld && ld.report === 'UNSHIPPED' && ld.rows.length === 1 && !JSON.stringify(ld).includes('Secret'));
     for (const c of ['trk003', 'TRK001', 'NOPE99', 'TRK002', 'TRK001']) { await pa.fill('#amzIn', c); await pa.press('#amzIn', 'Enter'); }
     expect('v23: a second scan of the same label is refused, an unknown one shows red', /Already scanned \(#2\)/.test(await pa.textContent('#amzFb')) && (await pa.$$('.amz-list tr.amz-bad')).length === 1 && /3<\/b> scanned = <b>3/.test(await pa.innerHTML('.amz-count')));
     await pa.click('#amzPrint'); await pa.waitForTimeout(300);
@@ -590,7 +602,7 @@ const STEPS = [
     const pm = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     pm.on('pageerror', (e) => errors.push(e.message));
     await pm.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
-    await pm.route(/script\.google\.com/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(r.request().method() === 'POST' ? { ok: true, saved: [], refused: [] } : { ok: true, v: 23, me: { id: 'EMP-06', name: 'Mgr', level: 'Manager' }, stock: {}, batches: [], workers: [], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [], wo: { orders: [], rights: { me: true, ids: [] }, daily: [], left: [] }, amz: null, at: nowIso }) }));
+    await pm.route(/script\.google\.com/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(r.request().method() === 'POST' ? { ok: true, saved: [], refused: [] } : { ok: true, v: 24, me: { id: 'EMP-06', name: 'Mgr', level: 'Manager' }, stock: {}, batches: [], workers: [], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [], wo: { orders: [], rights: { me: true, ids: [] }, daily: [], left: [] }, amz: null, at: nowIso }) }));
     const mgs = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-06.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-06', name: 'Mgr', level: 'Manager' } });
     await pm.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(mgs));
     await pm.goto('file://' + path.join(__dirname, '..', 'index.html') + '#amazon'); await pm.waitForTimeout(1500);
@@ -666,7 +678,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 23\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 24\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));

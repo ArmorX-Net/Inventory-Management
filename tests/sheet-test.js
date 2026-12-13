@@ -76,7 +76,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 23 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 24 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -134,7 +134,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 23', state().v === 23);
+expect('doGet says version 24', state().v === 24);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -379,7 +379,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 23 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 24 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -813,7 +813,23 @@ expect('reset can be repeated: back to zero again, new snapshot of the 2 rows', 
     { 'order-id': '171-0000002-0000002', 'order-item-id': '21', 'promise-date': '2026-12-15', sku: 'MQ-3x4-WH', 'quantity-to-ship': '1' },
     { 'order-id': '403-1234567-7654321', 'order-item-id': '31', 'promise-date': '2026-12-16', sku: 'MQW-44x31-WH', 'quantity-to-ship': '1' },
     { 'order-id': '171-0000003-0000003', 'order-item-id': '41', 'promise-date': '2026-12-16', sku: 'NYL-BN-10x10-BK', 'quantity-to-ship': '1' }] });
-  expect('v23: once both reports are in, the PC is not asked again', r.ok && call({ action: 'amazonFeedWanted', key }).want === false);
+  fw = call({ action: 'amazonFeedWanted', key });
+  expect('v24: once Waiting and Unshipped are in, the PC is asked only for what is missing (Picked up)', r.ok && fw.reports.join() === 'PICKED_UP');
+  call({ action: 'amazonFeedFailed', key, report: 'PICKED_UP', why: 'role pending' });
+  expect('v24: a report the PC cannot get is not asked again until the next Refresh', call({ action: 'amazonFeedWanted', key }).want === false && JSON.parse(props.AMZ_STATE).failR.P.why === 'role pending' && JSON.parse(props.AMZ_STATE).by.U === 'Office PC');
+  call({ action: 'amzrefresh', t: OW }); fw = call({ action: 'amazonFeedWanted', key });
+  expect('v24: the next Refresh asks for all of them again', fw.want && fw.reports.join() === 'WAITING_FOR_PICKUP,UNSHIPPED,PICKED_UP');
+  r = call({ action: 'amazonFeedFailed', key, report: 'WAITING_FOR_PICKUP', why: 'role pending' });
+  r = call({ action: 'amzload', t: OW, report: 'WAITING_FOR_PICKUP', rows: [W1] });
+  fw = call({ action: 'amazonFeedWanted', key });
+  expect('v24: a file loaded by a person counts, with who loaded it; the PC is then asked only for Unshipped', r.ok && JSON.parse(props.AMZ_STATE).by.W === 'Owner' && !JSON.parse(props.AMZ_STATE).failR.W && fw.reports.join() === 'UNSHIPPED,PICKED_UP' && !JSON.stringify(sheets['Amazon waiting'].data).includes('Secret'));
+  r = call({ action: 'amazonFeed', key, report: 'UNSHIPPED', rows: [
+    { 'order-id': '171-0000001-0000001', 'order-item-id': '11', 'promise-date': '2026-12-15T23:59:59+05:30', sku: 'MQ-60x90-BK', 'quantity-purchased': '2', 'quantity-to-ship': '2' },
+    { 'order-id': '171-0000002-0000002', 'order-item-id': '21', 'promise-date': '2026-12-15', sku: 'MQ-3x4-WH', 'quantity-to-ship': '1' },
+    { 'order-id': '403-1234567-7654321', 'order-item-id': '31', 'promise-date': '2026-12-16', sku: 'MQW-44x31-WH', 'quantity-to-ship': '1' },
+    { 'order-id': '171-0000003-0000003', 'order-item-id': '41', 'promise-date': '2026-12-16', sku: 'NYL-BN-10x10-BK', 'quantity-to-ship': '1' }] });
+  call({ action: 'amazonFeedFailed', key, report: 'PICKED_UP', why: 'role pending' });
+  expect('v24: nothing else is asked once Unshipped is in (Picked up failed this round)', call({ action: 'amazonFeedWanted', key }).want === false);
   let ad = amzGet(OW);
   expect('v23: the Owner reads the reports, the custom order from the order sheet and the status; no customer details', ad.ok && ad.trial && ad.reports.U.rows.length === 4 && ad.custom['403-1234567-7654321'] && ad.custom['403-1234567-7654321'].lines[0].h === '44.5' && !/Secret|secret@|9999999999/.test(JSON.stringify(ad)) && !!ad.state.got.U && ad.key === key);
   r = call({ action: 'amzsend', t: OW, req: 'AQ-1', lines: [{ order: '171-0000001-0000001', item: '11' }, { order: '171-0000002-0000002', item: '21' }, { order: '403-1234567-7654321', item: '31' }, { order: '171-0000009-0000009', item: '99' }] });

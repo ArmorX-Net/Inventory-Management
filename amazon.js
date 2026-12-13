@@ -15,6 +15,7 @@
     UNSHIPPED: ['order-id', 'order-item-id', 'purchase-date', 'promise-date', 'sku', 'quantity-purchased', 'quantity-to-ship', 'ship-service-level', 'is-prime', 'fulfilled-by', 'verge-of-cancellation', 'verge-of-lateshipment'],
     PICKED_UP: ['order-id', 'tracking-id', 'picked-up-date', 'sku', 'quantity-purchased', 'current-shipment-status']
   };
+  var SC = 'https://sellercentral.amazon.in/order-reports-and-feeds/reports/'; // where the team downloads each report (links from the old Excel tools)
   var COLOUR = { BK: 'Black', WH: 'White', GR: 'Grey', CR: 'Cream', YW: 'Yellow' };
 
   window.ArmorXAmazon = function (L) {
@@ -36,21 +37,46 @@
     function dayText(d) { if (!d) return 'No date'; var x = new Date(d + 'T12:00:00'); return x.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); }
 
     // ---------- freshness ----------
-    function st() { return (D() && D().state) || { got: {} }; }
-    function gotAt() { var g = st().got || {}; if (!g.W || !g.U) return 0; return Math.min(new Date(g.W).getTime(), new Date(g.U).getTime()); }
-    function fresh() { var at = gotAt(), w = st().want ? new Date(st().want).getTime() : 0; return !!at && Date.now() - at < FRESH_MIN * 6e4 && at >= w - 1000; }
-    function waiting() { var w = st().want ? new Date(st().want).getTime() : 0; return !!w && gotAt() < w - 1000 && Date.now() - w < 15 * 6e4 && !st().fail; }
-    function pcQuiet() { var w = A.wantAt || (st().want ? new Date(st().want).getTime() : 0), seen = st().seen ? new Date(st().seen).getTime() : 0; return waiting() && Date.now() - w > PC_WAIT_S * 1000 && Date.now() - seen > 60000; }
+    // each tab is green on its own report (version 24): Make = Unshipped (office PC or a file), Pack and Hand over = Waiting for pickup (a file)
+    var REP = { W: ['WAITING_FOR_PICKUP', 'Easy Ship Waiting for pickup', SC + 'easyship', 'Seller Central → Reports → Order reports → Easy Ship → Waiting for pickup → Download'],
+      U: ['UNSHIPPED', 'Unshipped orders', SC + 'unshippedOrders', 'Seller Central → Reports → Order reports → Unshipped orders → Request → Download'],
+      P: ['PICKED_UP', 'Easy Ship Picked up (yesterday)', SC + 'easyship', 'Seller Central → Reports → Order reports → Easy Ship → Picked up → Download'] };
+    function st() { var x = (D() && D().state) || {}; x.got = x.got || {}; x.by = x.by || {}; x.failR = x.failR || {}; x.rows = x.rows || {}; return x; }
+    function tabRep() { return A.tab === 'make' ? 'U' : A.tab === 'pack' || A.tab === 'hand' ? 'W' : ''; }
+    function t0(k) { var g = st().got[k]; return g ? new Date(g).getTime() : 0; }
+    function wantT() { return st().want ? new Date(st().want).getTime() : 0; }
+    function fresh(k) { k = k || tabRep() || 'U'; var at = t0(k); return !!at && Date.now() - at < FRESH_MIN * 6e4 && (k !== 'U' || at > wantT()); }
+    function failNow(k) { var f = st().failR[k]; return f && f.want === st().want ? f : null; }
+    function waiting() { var w = wantT(); return !!w && t0('U') <= w && Date.now() - w < 15 * 6e4 && !failNow('U'); } // the office PC is getting Unshipped
+    function pcQuiet() { var w = A.wantAt || wantT(), seen = st().seen ? new Date(st().seen).getTime() : 0; return waiting() && Date.now() - w > PC_WAIT_S * 1000 && Date.now() - seen > 60000; }
+    function fromText(k) { return tm(st().got[k]) + (st().by[k] ? ' · ' + esc(st().by[k] === 'Office PC' ? 'office PC' : st().by[k]) : ''); }
     function statusHtml() {
-      var cls, txt;
+      var k = tabRep(), cls, txt, btn = '';
       if (!L.sheetOn()) { cls = 'amz-grey'; txt = 'Not connected to the Google Sheet.'; }
-      else if (st().fail && !fresh()) { cls = 'amz-red'; txt = 'Amazon data did not come: ' + esc(st().fail.why || 'error') + '. Tap Refresh again, or load the Amazon file.'; }
-      else if (pcQuiet()) { cls = 'amz-red'; txt = 'Office PC is not answering. Check the office PC is on, or load the Amazon file.'; }
-      else if (waiting() || A.busy === 'refresh') { cls = 'amz-wait'; txt = 'Getting Amazon data, about 2 minutes…'; }
-      else if (fresh()) { cls = 'amz-ok'; txt = '✓ Amazon data up to date · ' + tm(new Date(gotAt()).toISOString()); }
-      else { cls = 'amz-grey'; txt = gotAt() ? 'Amazon data is from ' + esc(L.fmtT(new Date(gotAt()).toISOString())) + '. Tap Refresh before printing or sending.' : 'No Amazon data yet. Tap Refresh.'; }
-      return '<div class="amz-status ' + cls + '" id="amzSt"><span>' + txt + '</span><span class="amz-sb"><button type="button" class="btn primary" id="amzRef"' + (waiting() || A.busy ? ' disabled' : '') + '>Refresh Amazon data</button>' +
-        (pcQuiet() || (st().fail && !fresh()) ? '<label class="btn" for="amzFile">Load Amazon file</label>' : '') + '</span></div><input type="file" id="amzFile" accept=".txt,.tsv,.csv,text/plain" hidden>';
+      else if (k === 'W') {
+        if (fresh('W')) { cls = 'amz-ok'; txt = '✓ Waiting for pickup up to date · ' + fromText('W'); }
+        else { cls = 'amz-wait'; txt = (t0('W') ? 'Waiting for pickup is from ' + esc(L.fmtT(st().got.W)) + '. ' : '') + 'Download the Easy Ship Waiting for pickup file and load it.'; }
+        btn = '<button type="button" class="btn' + (fresh('W') ? '' : ' primary') + '" data-amz-load="W">Load Waiting for pickup file</button>';
+      } else {
+        var f = failNow('U');
+        if (f && !fresh('U')) { cls = 'amz-red'; txt = 'Office PC could not get Unshipped orders: ' + esc(f.why || 'error') + '. Load the Unshipped file instead.'; }
+        else if (pcQuiet()) { cls = 'amz-red'; txt = 'Office PC is not answering. Download the Unshipped orders file and load it.'; }
+        else if (waiting() || A.busy === 'refresh') { cls = 'amz-wait'; txt = 'Getting Unshipped orders from the office PC, about 1 minute…'; }
+        else if (fresh('U')) { cls = 'amz-ok'; txt = '✓ Unshipped orders up to date · ' + fromText('U'); }
+        else { cls = 'amz-grey'; txt = t0('U') ? 'Unshipped orders are from ' + esc(L.fmtT(st().got.U)) + '. Tap Refresh before sending.' : 'No Unshipped orders yet. Tap Refresh.'; }
+        btn = '<button type="button" class="btn primary" id="amzRef"' + (waiting() || A.busy ? ' disabled' : '') + '>Refresh Amazon data</button>' + (f || pcQuiet() ? '<button type="button" class="btn" data-amz-load="U">Load Unshipped file</button>' : '');
+      }
+      return '<div class="amz-status ' + cls + '" id="amzSt"><span>' + txt + '</span><span class="amz-sb">' + btn + '</span></div>';
+    }
+    function filesHtml() { // every report can be loaded by hand from any PC (owner 13 Dec 2026): where to get it, when it last came in, who brought it
+      var k = tabRep();
+      return '<details class="card amz-files"' + (A.filesOpen ? ' open' : '') + '><summary><b>Amazon files</b> <span class="small muted">load any report by hand, from any PC</span></summary>' +
+        ['W', 'U', 'P'].map(function (r) {
+          var R = REP[r];
+          return '<div class="amz-frow"><div><b>' + esc(R[1]) + '</b>' + (r === k ? ' <span class="small">(this tab)</span>' : '') + '<div class="small">' + (t0(r) ? 'Last: ' + esc(L.fmtT(st().got[r])) + (st().by[r] ? ' · ' + esc(st().by[r]) : '') + (st().rows[r] != null ? ' · ' + st().rows[r] + ' rows' : '') : 'Not loaded yet') + '</div>' +
+            '<div class="small muted"><a href="' + R[2] + '" target="_blank" rel="noopener">' + esc(R[3]) + '</a></div></div><button type="button" class="btn" data-amz-load="' + r + '">Load file</button></div>';
+        }).join('') + '<div class="small muted">Only order numbers, tracking IDs, SKUs, quantities and dates are kept from a file; names, phones and addresses never leave this computer.</div></details>' +
+        '<input type="file" id="amzFile" accept=".txt,.tsv,.csv,text/plain" hidden>';
     }
     function load(quiet) { // the Amazon data from the sheet
       if (!L.sheetOn()) return Promise.resolve(false);
@@ -74,27 +100,34 @@
         load(true).then(function () { if (onPage() && !L.userBusy()) paint(); else if (onPage()) paintStatus(); if (waiting()) watch(); });
       }, 5000);
     }
-    function paintStatus() { var x = el('amzSt'); if (x) { x.outerHTML = statusHtml().replace(/<input type="file"[^>]*>$/, ''); bindStatus(); } gate(); }
-    function gate() { ['amzPrint', 'amzSend'].forEach(function (id) { var b = el(id); if (b) b.disabled = !(Number(b.dataset.n) && fresh() && !A.busy); }); } // Print and Send only while the data is green
+    function paintStatus() { var x = el('amzSt'); if (x) { x.outerHTML = statusHtml(); bindStatus(); } gate(); }
+    function gate() { [['amzPrint', 'W'], ['amzSend', 'U']].forEach(function (g) { var b = el(g[0]); if (b) b.disabled = !(Number(b.dataset.n) && fresh(g[1]) && !A.busy); }); } // Print needs Waiting for pickup green, Send needs Unshipped green
     setInterval(function () { if (onPage() && L.sheetOn()) paintStatus(); }, 30000); // green turns grey after 20 minutes
     function bindStatus() {
       var b = el('amzRef'); if (b) b.onclick = refresh;
-      var f = el('amzFile'); if (f) f.onchange = function () { if (f.files[0]) loadFile(f.files[0]); f.value = ''; };
+      document.querySelectorAll('[data-amz-load]').forEach(function (x) { x.onclick = function () { A.want = x.dataset.amzLoad; var f = el('amzFile'); if (f) f.click(); }; });
+      var f = el('amzFile'); if (f) f.onchange = function () { if (f.files[0]) loadFile(f.files[0], A.want); f.value = ''; };
     }
     // backup: the Amazon report file downloaded by hand (tab-separated text or CSV)
-    function parseFile(text) {
+    function parseFile(text, want) { // want: the report the person chose (W, U, P); the columns must fit it
       var lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/).filter(function (x) { return x.trim(); }); if (lines.length < 1) return null;
       var tab = lines[0].indexOf('\t') >= 0, split = tab ? function (l) { return l.split('\t'); } : function (l) { var out = [], cur = '', q = false; for (var i = 0; i < l.length; i++) { var c = l[i]; if (q) { if (c === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; } else if (c === '"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out; };
       var hdr = split(lines[0]).map(function (x) { return x.trim().toLowerCase(); });
-      var rep = hdr.indexOf('picked-up-date') >= 0 || hdr.indexOf('current-shipment-status') >= 0 ? 'PICKED_UP' : hdr.indexOf('tracking-id') >= 0 ? 'WAITING_FOR_PICKUP' : hdr.indexOf('promise-date') >= 0 || hdr.indexOf('quantity-to-ship') >= 0 ? 'UNSHIPPED' : '';
+      var trk = hdr.indexOf('tracking-id') >= 0, uns = !trk && (hdr.indexOf('promise-date') >= 0 || hdr.indexOf('quantity-to-ship') >= 0);
+      var rep = hdr.indexOf('picked-up-date') >= 0 || hdr.indexOf('current-shipment-status') >= 0 ? 'PICKED_UP' : trk ? 'WAITING_FOR_PICKUP' : uns ? 'UNSHIPPED' : '';
+      if (want === 'U' && !uns) return { error: 'This is not the Unshipped orders report (it has ' + (trk ? 'tracking IDs' : 'other columns') + ').' };
+      if ((want === 'W' || want === 'P') && !trk) return { error: 'This is not an Easy Ship report: it has no tracking-id column.' + (uns ? ' It looks like the Unshipped orders report.' : '') };
+      if (want === 'W' && rep === 'PICKED_UP') return { error: 'This is the Picked up report, not Waiting for pickup.' };
+      if (want === 'P') rep = 'PICKED_UP';
       if (!rep || hdr.indexOf('order-id') < 0) return null;
       var keep = COLS[rep];
       return { report: rep, rows: lines.slice(1).map(function (l) { var v = split(l), o = {}; hdr.forEach(function (k, i) { if (keep.indexOf(k) >= 0) o[k] = String(v[i] == null ? '' : v[i]).trim(); }); return o; }).filter(function (o) { return o['order-id']; }) };
     }
-    function loadFile(f) {
+    function loadFile(f, want) {
       var rd = new FileReader();
       rd.onload = function () {
-        var p = parseFile(rd.result);
+        var p = parseFile(rd.result, want);
+        if (p && p.error) { A.msg = p.error + ' Nothing was loaded.'; A.filesOpen = true; paint(); return; }
         if (!p) { A.msg = 'This is not an Amazon Waiting for pickup, Unshipped or Picked up report.'; paint(); return; }
         A.msg = 'Loading ' + p.rows.length + ' rows…'; paint();
         L.sheetCall({ action: 'amzload', report: p.report, rows: p.rows }).then(function (r) {
@@ -171,8 +204,8 @@
       if (tabs.map(function (t) { return t[0]; }).indexOf(A.tab) < 0) A.tab = 'pack';
       L.h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Amazon orders' + (d.trial || (!L.sheetOn()) ? ' <span class="tag amz-trial">TRIAL · only you</span>' : '') + '</h2></div>' + statusHtml() +
         (A.msg ? '<div class="note small" id="amzMsg">' + esc(A.msg) + '</div>' : '') +
-        '<div class="chips amz-tabs">' + tabs.map(function (t) { return '<button type="button" class="chip' + (A.tab === t[0] ? ' on' : '') + '" data-amz-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div><div id="amzBody"></div>');
-      bindStatus();
+        '<div class="chips amz-tabs">' + tabs.map(function (t) { return '<button type="button" class="chip' + (A.tab === t[0] ? ' on' : '') + '" data-amz-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div><div id="amzBody"></div>' + filesHtml());
+      bindStatus(); var fd = document.querySelector('.amz-files'); if (fd) fd.ontoggle = function () { A.filesOpen = fd.open; };
       document.querySelectorAll('[data-amz-tab]').forEach(function (b) { b.onclick = function () { A.tab = b.dataset.amzTab; A.msg = ''; paint(); }; });
       ({ pack: paintPack, hand: paintHand, make: paintMake, data: paintData, set: paintSet })[A.tab]();
     }
@@ -192,15 +225,15 @@
             '<td class="small">' + (A.edit === i ? '<textarea id="amzEd" rows="4">' + esc(lines.join('\n')) + '</textarea><button type="button" class="btn" id="amzEdOk">Save</button>' : lines.map(esc).join('<br>') + (mg && !e.bad ? ' <button type="button" class="linkbtn" data-amz-ed="' + i + '">Edit</button>' : '')) + (e.text ? '<br><i>edited</i>' : '') + (p ? '<div class="muted">' + esc(where(p)) + '</div>' : '') + '</td><td><button type="button" class="pop-x" data-amz-x="' + i + '" aria-label="Remove">✕</button></td></tr>';
         }).join('') + '</tbody></table>' : '<div class="small muted">Nothing scanned yet.</div>') + '</div>' +
         '<div class="card amz-go"><h3>2. Print stickers</h3><div class="amz-count"><b>' + ok.length + '</b> scanned = <b>' + stk + '</b> sticker' + (stk === 1 ? '' : 's') + (P.list.length - ok.length ? ' · <span class="amz-badt">' + (P.list.length - ok.length) + ' not found</span>' : '') + '</div>' +
-        '<div class="row"><button type="button" class="btn primary" id="amzPrint" data-n="' + ok.length + '"' + (ok.length && fresh() ? '' : ' disabled') + '>Print ' + stk + ' sticker' + (stk === 1 ? '' : 's') + '</button><button type="button" class="btn" id="amzA4"' + (ok.length ? '' : ' disabled') + '>A4 packing list</button><button type="button" class="btn" id="amzClr"' + (P.list.length ? '' : ' disabled') + '>Clear scans</button></div>' +
-        (!fresh() && ok.length ? '<div class="small">Refresh Amazon data first: stickers print only when it is green.</div>' : '') + '<div id="amzSure"></div></div>');
+        '<div class="row"><button type="button" class="btn primary" id="amzPrint" data-n="' + ok.length + '"' + (ok.length && fresh('W') ? '' : ' disabled') + '>Print ' + stk + ' sticker' + (stk === 1 ? '' : 's') + '</button><button type="button" class="btn" id="amzA4"' + (ok.length ? '' : ' disabled') + '>A4 packing list</button><button type="button" class="btn" id="amzClr"' + (P.list.length ? '' : ' disabled') + '>Clear scans</button></div>' +
+        (!fresh('W') && ok.length ? '<div class="small">Load the newest Waiting for pickup file first: stickers print only when it is green.</div>' : '') + '<div id="amzSure"></div></div>');
       var inp = el('amzIn'); if (!TOUCH) inp.focus();
       inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); packScan(inp.value); inp.value = ''; } };
       el('amzCam').onclick = function () { openCam(packScan); };
       document.querySelectorAll('[data-amz-x]').forEach(function (b) { b.onclick = function () { P.list.splice(Number(b.dataset.amzX), 1); A.edit = null; L.save(); paint(); }; });
       document.querySelectorAll('[data-amz-ed]').forEach(function (b) { b.onclick = function () { A.edit = Number(b.dataset.amzEd); paint(); }; });
       var eo = el('amzEdOk'); if (eo) eo.onclick = function () { P.list[A.edit].text = el('amzEd').value.trim(); A.edit = null; L.save(); paint(); };
-      el('amzPrint').onclick = function () { if (!fresh()) return; L.printNow(stickers(ok), 'S'); };
+      el('amzPrint').onclick = function () { if (!fresh('W')) return; L.printNow(stickers(ok), 'S'); };
       el('amzA4').onclick = function () { packSheet(ok); };
       el('amzClr').onclick = function () {
         el('amzSure').innerHTML = '<div class="cfm light"><div class="cfm-what">Clear all ' + P.list.length + ' scans?</div><div class="cfm-b"><button type="button" class="btn danger" id="amzClrY">Yes, clear</button><button type="button" class="btn" id="amzClrN">Back</button></div></div>';
@@ -305,8 +338,8 @@
           var k = l.order + '|' + l.item, can = l.kind === 'make' || l.kind === 'stock', on = can && !A.untick[k] && (l.kind === 'make' || (A.tickStock && A.tickStock[k]));
           return '<tr class="amz-k-' + l.kind + '"><td>' + (can ? '<input type="checkbox" data-amz-t="' + esc(k) + '" data-kind="' + l.kind + '"' + (on ? ' checked' : '') + '>' : '') + '</td><td>' + esc(dayText(l.day)) + (l.late ? ' <b>late</b>' : '') + '</td><td><b>' + esc(l.k.size + (l.k.feet ? ' ft' : ' cm') + ' ' + l.k.col) + '</b><br><span class="small muted">' + esc(l.order) + '</span></td><td>' + l.qty + '</td><td>' + esc(l.say) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="card small muted">' + (rows('U').length ? 'No window nets for these dates.' : 'No Unshipped orders yet: tap Refresh.') + '</div>') +
-        '<div class="card amz-go"><div class="row"><button type="button" class="btn primary" id="amzSend" data-n="' + nets + '"' + (nets && fresh() && !A.busy ? '' : ' disabled') + '>Send ' + nets + ' net' + (nets === 1 ? '' : 's') + ' to production and print labels</button><button type="button" class="btn" id="amzCut"' + (nets ? '' : ' disabled') + '>A4 cutting list</button></div>' +
-        (!fresh() && nets ? '<div class="small">Refresh Amazon data first: sending works only when it is green.</div>' : '') + '<div id="amzSure"></div>' + historyHtml() + '</div>');
+        '<div class="card amz-go"><div class="row"><button type="button" class="btn primary" id="amzSend" data-n="' + nets + '"' + (nets && fresh('U') && !A.busy ? '' : ' disabled') + '>Send ' + nets + ' net' + (nets === 1 ? '' : 's') + ' to production and print labels</button><button type="button" class="btn" id="amzCut"' + (nets ? '' : ' disabled') + '>A4 cutting list</button></div>' +
+        (!fresh('U') && nets ? '<div class="small">Refresh Amazon data first: sending works only when it is green.</div>' : '') + '<div id="amzSure"></div>' + historyHtml() + '</div>');
       document.querySelectorAll('[data-amz-day]').forEach(function (b) { b.onclick = function () { var x = b.dataset.amzDay; if (x === '*') { A.days = {}; days.forEach(function (y) { A.days[y] = 1; }); } else if (A.days[x]) delete A.days[x]; else A.days[x] = 1; paint(); }; });
       document.querySelectorAll('[data-amz-t]').forEach(function (b) { b.onchange = function () { var k = b.dataset.amzT; if (b.dataset.kind === 'stock') { A.tickStock = A.tickStock || {}; if (b.checked) { A.tickStock[k] = 1; delete A.untick[k]; } else delete A.tickStock[k]; } else if (b.checked) delete A.untick[k]; else A.untick[k] = 1; paint(); }; });
       document.querySelectorAll('[data-amz-chk]').forEach(function (b) { b.onclick = function () { setCheck(b.dataset.amzChk === '1'); }; });
@@ -325,7 +358,7 @@
     }
     function byColour(lines) { var c = {}; lines.forEach(function (l) { c[l.k.col] = (c[l.k.col] || 0) + l.qty; }); return Object.keys(c).map(function (k) { return c[k] + ' ' + k; }).join(', '); }
     function askSend(lines) {
-      if (!fresh() || !lines.length) return;
+      if (!fresh('U') || !lines.length) return;
       var n = lines.reduce(function (a, l) { return a + l.qty; }, 0), b = el('amzSure');
       b.innerHTML = '<div class="cfm light"><div class="cfm-what">Send <b>' + n + ' window net' + (n > 1 ? 's' : '') + '</b> (cm) to production: ' + esc(byColour(lines)) + '. One label per net.' + (D() && D().trial ? ' <b>TRIAL</b>: only you see this work order.' : '') + '</div><div class="cfm-b"><button type="button" class="btn primary" id="amzSendY">Yes, send and print</button><button type="button" class="btn" id="amzSendN">Back</button></div></div>';
       el('amzSendN').onclick = function () { b.innerHTML = ''; };
