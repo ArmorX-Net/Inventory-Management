@@ -521,6 +521,77 @@ const STEPS = [
     await pc.close();
   }
 
+  // ---- version 25: Fix pop-up (the sheet changed, Production does not say Change): resolved in the app, Fix rights ----
+  for (const who of ['owner', 'fixer']) {
+    const pf = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    pf.on('pageerror', (e) => errors.push(e.message));
+    const A = 'CU-W-100x80-CM-BLACK-3000-C', B = 'CU-W-98x80-CM-BLACK-3000-C', D = 'CU-W-60x50-CM-WHITE-2500-C';
+    const ordF = (code, net) => ({ id: 'CW030', net: net, qty: 1, created: '2026-12-05T10:00:00.000Z', by: 'Owner', due: '', state: 'open', finished: '', racked: 0, rejected: 0, note: '', purpose: 'Custom', ref: '', lines: [{ net: net, qty: 1 }], ready: 0, shipped: 0, wait: false, owed: 0,
+      custom: { cw: 1, subs: [Object.assign({ src: 'Amazon', id: '406-3191731-0621105', key: '40631917310621105', off: 0, n0: 1, rep: 0, ship: 'Mon, 7 December, 2026', rows: [2440] }, code.endsWith('001') ? {} : { top: 2, ch: 1, chs: { [code]: 1 }, nos: { [code]: 1 } })] },
+      nets: [[1, 0, 'recv', 'EMP-00', '2026-12-05T11:00:00.000Z', '', 1, 0, ['', '', '', '', ''], '', net, '', '406-3191731-0621105', code]] });
+    const ask = 'The sheet is different from what was sent in CW030, but Production does not say Change.';
+    let fixed = [], posted = [];
+    const list = () => ({ ok: true, v: 25, admin: false, fix: true, send: who === 'owner', hold: 0, sent: 0, tabErr: [], tabs: ['Amazon'], orders: [
+      { tab: 'Amazon', row: 2440, id: '406-3191731-0621105', key: '40631917310621105', rep: 0, ship: 'Tue, 15 December, 2026', total: 1, lines: [{ row: 2440, door: false, h: '98', w: '80', unit: 'CM', col: 'BLACK', royal: false, qty: 1, vel: '3000' }], problems: [ask],
+        change: { cw: 'CW030', ch: 1, changed: [{ code: '40631917310621105001', no: 1, was: A, now: B, st: 'recv', step: 0 }], added: [], fewer: 0, ship: { was: 'Mon, 7 December, 2026', now: 'Tue, 15 December, 2026' }, problems: [], diff: true, ask: 1, n: 1 } },
+      { tab: 'Website Orders', row: 981, id: '#7572', key: '7572', rep: 0, ship: 'Wed, 16 December, 2026', total: 1, lines: [{ row: 981, door: false, h: '60', w: '50', unit: 'CM', col: 'WHITE', royal: false, qty: 1, vel: '2500' }], problems: [ask.replace('CW030', 'CW031')],
+        change: { cw: 'CW031', ch: 1, changed: [], added: [], fewer: 0, ship: { was: 'Mon, 14 December, 2026', now: 'Wed, 16 December, 2026' }, problems: [], diff: true, ask: 1, n: 1 } },
+      { tab: 'Website Orders', row: 990, id: '#7600', key: '7600', rep: 0, ship: 'Wed, 16 December, 2026', total: 1, lines: [{ row: 990, door: false, h: '60', w: '50', unit: 'CM', col: 'WHITE', royal: false, qty: 1, vel: '2500' }], problems: [] }].filter((o) => !fixed.includes(o.id)) });
+    await pf.route(/google|googleapis|gstatic/, (r) => (/script\.google\.com/.test(r.request().url()) ? r.fallback() : r.abort()));
+    await pf.route(/script\.google\.com/, async (r) => {
+      const q = r.request();
+      if (q.method() === 'POST') {
+        const b = JSON.parse(q.postData() || '{}');
+        if (b.action === 'cusfix') { posted.push(b); fixed.push(b.id); return r.fulfill({ contentType: 'application/json', body: JSON.stringify(b.act === 'change' ? { ok: true, v: 25, act: 'change', order: ordF('40631917310621105002', B), codes: ['40631917310621105002'], ch: 1, changed: [{ code: '40631917310621105002', no: 1, was: A, now: B }], back: b.recut === 'no' ? ['40631917310621105002'] : [], kept: [] } : { ok: true, v: 25, act: b.act }) }); }
+        posted = posted.concat(b.events || []);
+        return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, saved: (b.events || []).map((e) => e.id), refused: [] }) });
+      }
+      if (/custom=1/.test(q.url())) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(list()) });
+      const me = who === 'owner' ? { id: 'EMP-00', name: 'Owner', level: 'Owner' } : { id: 'EMP-07', name: 'Fixer', level: 'Worker' };
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, v: 25, me, stock: {}, batches: [], workers: [{ id: 'EMP-00', name: 'Owner', role: 'Owner', level: 'Owner', active: true, pin: true }, { id: 'EMP-07', name: 'Fixer', role: 'Packing', level: 'Worker', active: true, pin: true }], log: [], rates: {}, boxes: {}, counts: [], shelf: [], snaps: [], picks: [],
+        wo: { orders: [ordF('40631917310621105001', A)], rights: who === 'owner' ? { me: true, ids: [], fix: true, fixIds: [] } : { me: false, ids: [], fix: true }, daily: [], left: [] }, at: new Date().toISOString() }) });
+    });
+    const au = who === 'owner' ? { id: 'EMP-00', name: 'Owner', level: 'Owner' } : { id: 'EMP-07', name: 'Fixer', level: 'Worker' };
+    const st = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: Object.assign({ t: au.id + '.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5 }, au) });
+    await pf.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(st));
+    await pf.goto('file://' + path.join(__dirname, '..', 'index.html') + '#scan');
+    await pf.waitForTimeout(1500); await pf.evaluate(() => { location.hash = 'orders'; });
+    await pf.waitForSelector('[data-wo-tab="cus"]'); await pf.waitForTimeout(300);
+    if (who === 'fixer') expect('v25 app: a worker with Fix rights opens Work orders, no New work order, no Send', !(await pf.$('[data-wo-tab="new"]')) && (await pf.evaluate(() => !document.querySelector('a[href="#orders"]').hidden)));
+    await pf.click('[data-wo-tab="cus"]'); await pf.waitForSelector('[data-cus-fix]');
+    if (who === 'fixer') { expect('v25 app: Fix rights only: orders cannot be ticked or sent', !(await pf.$('#cusSend')) && !(await pf.$('[data-cus-tick]'))); }
+    expect('v25 app (' + who + '): Fix is a button with an "i"', (await pf.$$('[data-cus-fix]')).length === 2 && !!(await pf.$('#cusBox [data-tip="CUSFIX"]')) && /Tap Fix/.test(await pf.textContent('#cusBox')));
+    await pf.click('[data-cus-fix]'); await pf.waitForSelector('#cusFixPop .fix-card');
+    const pop = await pf.textContent('#cusFixPop');
+    expect('v25 app (' + who + '): the pop-up shows sent vs sheet now, the changed parts bold', /Sent[\s\S]*Sheet now/.test(pop) && /H 100 × W 80[\s\S]*H 98/.test(pop) && /7 Dec[\s\S]*15 Dec/.test(pop) && (await pf.$$eval('#cusFixPop .fix-cmp td b', (b) => b.map((x) => x.textContent))).join('|') === 'H 98|15 Dec' && await pf.isDisabled('#fxGo'));
+    await pf.click('[data-fa="change"]');
+    expect('v25 app (' + who + '): Real change on a started net asks Recut Yes/No; Save waits for it', /already started[\s\S]*Recut it/.test(await pf.textContent('#cusFixPop')) && await pf.isDisabled('#fxGo') && /Customer asked/.test(await pf.textContent('#cusFixPop .chip.on:not([data-fa])')));
+    await pf.click('[data-fc="no"]');
+    expect('v25 app (' + who + '): No recut says the old net is kept as a left-over', /old net is kept as a left-over/.test(await pf.textContent('#cusFixPop')) && !(await pf.isDisabled('#fxGo')));
+    expect('v25 app (' + who + '): the pop-up fits the phone', (await pf.$eval('#cusFixPop .pop-card', (e) => e.scrollWidth <= e.clientWidth + 1)) && (await pf.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pf.click('#fxGo'); await pf.waitForTimeout(500);
+    const f1 = posted.find((b) => b.action === 'cusfix');
+    expect('v25 app (' + who + '): sent once: Real change, no recut, the reason', f1 && f1.act === 'change' && f1.recut === 'no' && f1.reason === 'Customer asked' && f1.tab === 'Amazon' && f1.row === 2440);
+    expect('v25 app (' + who + '): the CH1 label is printed and the pop-up closes', /CH1/.test(await pf.$eval('#print-area', (e) => e.textContent)) && (await pf.$eval('#cusFixPop', (e) => e.hidden)) && /Change written in the order sheet/.test(await pf.textContent('#cusBox')));
+    await pf.waitForSelector('[data-cus-fix]'); await pf.click('[data-cus-fix]'); await pf.waitForSelector('#cusFixPop .fix-card');
+    expect('v25 app (' + who + '): date only: one tap, New date is already picked with a reason, no recut question', /Only the ship date changed/.test(await pf.textContent('#cusFixPop')) && !(await pf.$('[data-fc]')) && !(await pf.isDisabled('#fxGo')) && /New date: print 1 new label/.test(await pf.textContent('#fxGo')));
+    if (who === 'owner') {
+      await pf.click('[data-fa="mistake"]'); await pf.click('#fxGo'); await pf.waitForTimeout(400);
+      const f2 = posted.filter((b) => b.action === 'cusfix')[1];
+      expect('v25 app: Sheet mistake is sent with its reason, nothing printed', f2 && f2.act === 'mistake' && f2.reason === 'Sheet error' && /kept as sent in CW031/.test(await pf.textContent('#cusBox')));
+      await pf.click('[data-wo-tab="list"]');
+      await pf.click('.wo-rights:last-of-type summary').catch(() => {});
+      const det = await pf.$$('details.wo-rights'); await det[det.length - 1].evaluate((d) => { d.open = true; });
+      await pf.selectOption('#woFP', 'EMP-07'); await pf.click('#woFGive'); await pf.waitForTimeout(300);
+      const q = await pf.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+      expect('v25 app: a manager gives Fix rights (WOFIXRIGHT, kept until taken away)', q.log.some((e) => e.type === 'WOFIXRIGHT' && e.badge === 'EMP-07' && e.on === true) && /Fixer/.test(await pf.textContent('details.wo-rights:last-of-type')));
+      fixed = []; await pf.setViewportSize({ width: 1280, height: 720 }); await pf.click('[data-wo-tab="cus"]'); await pf.click('#cusLoad'); await pf.waitForSelector('[data-cus-fix]');
+      await pf.click('[data-cus-fix]'); await pf.waitForSelector('#cusFixPop .fix-card');
+      expect('v25 app: on a laptop the pop-up and its Save button are on screen', await pf.evaluate(() => { const b = document.getElementById('fxGo').getBoundingClientRect(); return b.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; }));
+    }
+    await pf.close();
+  }
+
   // ---- version 23: Amazon orders (hidden: Trial = the owner only). Stickers print in the order the labels were scanned ----
   {
     const pa = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -678,7 +749,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 24\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 25\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));

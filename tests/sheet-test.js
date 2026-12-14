@@ -76,7 +76,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 24 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 25 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -134,7 +134,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 24', state().v === 24);
+expect('doGet says version 25', state().v === 25);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -379,7 +379,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 24 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 25 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -710,6 +710,52 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v21: a door written width first (90 x 200) is read as height 200, width 90', (() => { const c = ctx.cusCheck_({ tab: 'x', row: 2, raw: '#1', ship: '', status: '', note: '', tq: '', lines: [{ row: 2, h: '90', w: '200', unit: 'CM', col: 'GREY', qty: '1', vel: '', type: 'Door' }] }, {}); return !c.problems.length && c.lines[0].h === '200' && c.lines[0].w === '90'; })());
   expect('v21: same net either way round, a real number change is still a change', ctx.cusSame_('CU-W-60x50-CM-BLACK-2500-C') === ctx.cusSame_('CU-W-50x60-CM-BLACK-2500-C') && ctx.cusSame_('CU-D-200x90-CM-GREY-0-C') === ctx.cusSame_('CU-D-90x200-CM-GREY-0-C') && ctx.cusSame_('CU-D-200x90-CM-GREY-0-C') !== ctx.cusSame_('CU-D-192x90-CM-GREY-0-C'));
   expect('v20: exactly the size: straight to Ready to ship', (() => { const f = ctx.loFits_(LON, LON); return f === 2; })());
+  // ---- version 25: the Fix pop-up (the sheet changed, Production does not say Change): resolved in the app ----
+  web.data.push(['10/12/2026', 'Mon, 14 December, 2026', 'Order Received Paid', '#9300', 'Secret Customer', '', 'Window', '100', '80', 'CM', 'BLACK', '1', '2', '3000', '', 'Ready']);
+  const r9300 = web.data.length;
+  web.data.push(['', '', '', '', '', '', 'Window', '70', '60', 'CM', 'BLACK', '1', '', '2600', '', '']);
+  cl = cusGet(T.token);
+  r = call({ action: 'cussend', t: T.token, req: 'CQ-9300', pick: [pk('#9300')] });
+  const CW93 = r.orders[0].id;
+  as(WK, [{ id: 'fx-r1', type: 'WOSTEP', code: '9300001', act: 'RECV', from: [0, 'wait'], t: at(122) }, { id: 'fx-r2', type: 'WOSTEP', code: '9300002', act: 'RECV', from: [0, 'wait'], t: at(122) }]);
+  web.data[r9300 - 1][7] = '98'; // net 1 changed in the sheet, Production still says Ready
+  cl = cusGet(T.token);
+  expect('v25: changed without Change: Fix can be done in the app (ask)', cOf('#9300') && cOf('#9300').change.ask === 1 && cOf('#9300').problems.length === 1 && cOf('#9300').change.changed[0].step === 0 && cOf('#9300').change.changed[0].st === 'recv');
+  const fx = (tok, o) => call(Object.assign({ action: 'cusfix', t: tok, tab: cOf('#9300').tab, row: cOf('#9300').row, id: '#9300' }, o));
+  expect('v25: a worker without Fix rights cannot fix; the custom list is closed to them', !fx(WK, { act: 'mistake', reason: 'Sheet error' }).ok && !cusGet(WK).ok);
+  r = as(WK, [{ id: 'fxr-w', type: 'WOFIXRIGHT', badge: 'EMP-07', on: true, t: at(122) }]);
+  expect('v25: a worker cannot give Fix rights', r.refused.length === 1);
+  r = as(T.token, [{ id: 'fxr-1', type: 'WOFIXRIGHT', badge: 'EMP-07', on: true, t: at(122) }]);
+  expect('v25: a manager gives Fix rights; the worker reads them (fix, not label printing) and sees the custom list', !r.refused.length && get(WK).wo.rights.fix === true && get(WK).wo.rights.me === false && get(T.token).wo.rights.fixIds.join() === 'EMP-07' && cusGet(WK).ok && cusGet(WK).send === false);
+  expect('v25: a fix needs a reason', /Say why/.test(fx(WK, { act: 'mistake', reason: ' ' }).error));
+  r = fx(WK, { act: 'mistake', reason: 'Sheet error', note: 'typed 98 by mistake' });
+  expect('v25: Sheet mistake: the nets carry on as sent, the App status asks the order team to fix the row, logged with the reason', r.ok && /^Sheet mistake · .* carries on as sent · please fix this row/.test(web.data[r9300 - 1][appCol]) && netRow('9300001')[5] === 'recv' && sheets.Scans.data.some((x) => x[2] === 'CUSFIX' && /sheet mistake/.test(x[11]) && /typed 98/.test(x[13])));
+  cl = cusGet(T.token);
+  expect('v25: after Sheet mistake the same sheet is not flagged again', !cOf('#9300'));
+  web.data[r9300 - 1][7] = '96'; // changed again: flagged again
+  cl = cusGet(T.token);
+  expect('v25: the sheet changed again: flagged again', cOf('#9300') && cOf('#9300').change.ask === 1);
+  r = fx(T.token, { act: 'change', recut: 'no', reason: 'Customer asked' });
+  expect('v25: Real change: the app writes Change in the Production column and makes the CH1 label', r.ok && r.ch === 1 && r.codes.join() === '9300003' && /^Change/.test(web.data[r9300 - 1][15]) && /^Changed · CH1/.test(web.data[r9300 - 1][appCol]));
+  expect('v25: not recut: the started net goes back to Cutting and the old net is kept as a left-over', r.back.join() === '9300003' && netRow('9300003')[4] === 0 && netRow('9300003')[5] === 'wait' && sheets['Left-overs'].data.some((x) => x[1] === 'CU-W-100x80-CM-BLACK-3000-C' && x[3] === '#9300' && x[7] === 'kept'));
+  cl = cusGet(T.token);
+  expect('v25: done: not listed again', !cOf('#9300'));
+  web.data[r9300 - 1][15] = 'Ready'; web.data[r9300 - 1][1] = 'Wed, 16 December, 2026'; // date only, Production back to Ready
+  cl = cusGet(T.token);
+  expect('v25: a date-only change is flagged with no net changed', cOf('#9300') && cOf('#9300').change.ask === 1 && !cOf('#9300').change.changed.length && cOf('#9300').change.ship);
+  r = fx(T.token, { act: 'change', reason: 'Customer asked' });
+  expect('v25: date only: CH2, a new label for each net, no net goes back', r.ok && r.ch === 2 && r.codes.length === 2 && !r.back.length && netRow('9300002') === undefined && r.order.nets.some((x) => x[2] === 'recv'));
+  web.data[r9300 - 1][15] = 'Ready'; web.data[r9300][7] = '68'; // net 2 (started) a bit smaller: recut it
+  cl = cusGet(T.token);
+  r = fx(T.token, { act: 'change', recut: 'yes', reason: 'Customer asked' });
+  const n2 = r.codes[0];
+  expect('v25: recut: the started net keeps its step with its new label', r.ok && r.ch === 3 && !r.back.length && netRow(n2)[5] === 'recv' && /68x60/.test(netRow(n2)[3]));
+  web.data[r9300 - 1][15] = 'Ready'; web.data[r9300][10] = 'WHITE';
+  cl = cusGet(T.token);
+  r = fx(T.token, { act: 'repl', reason: 'Amazon replacement' });
+  expect('v25: Replacement: the sent nets carry on, App status says so', r.ok && /^Replacement · /.test(web.data[r9300 - 1][appCol]) && /BLACK/.test(netRow(n2)[3]));
+  r = as(T.token, [{ id: 'fxr-2', type: 'WOFIXRIGHT', badge: 'EMP-07', on: false, t: at(123) }]);
+  expect('v25: a manager takes Fix rights away', !r.refused.length && get(WK).wo.rights.fix === false && !cusGet(WK).ok);
   // a version 17 pilot order (one customer order per work order) still scans and tracks
   const W17 = sheets['Work orders'];
   W17.data.push(['C5555', 'CU-W-50x40-CM-WHITE-3000-C', '', 1, new Date(), 'T', '', 'open', '', 0, 0, '', 'old', 'Custom', '#5555', 'CU-W-50x40-CM-WHITE-3000-C:1', 0, 0, '', 0, JSON.stringify({ src: WEB, id: '#5555', key: '5555', off: 0, rep: 0, ship: '', rows: [99], st: '' })]);
