@@ -573,6 +573,19 @@ tr.odd td{background:var(--soft-warn)}
 .cus-l{margin:4px 0 0 28px}
 .cus-p{margin:4px 0 0 28px;color:var(--bad)}
 .cus-cfg{margin-top:10px}
+/* Fix pop-up (version 25) */
+.fix-b{border:2px solid var(--bad);color:var(--bad);font-weight:700;min-height:36px;padding:4px 14px}
+.fix-card{padding-bottom:0}
+.fix-card .chips{justify-content:flex-start}
+.fix-card .chip{font-size:.95rem;min-height:40px;font-weight:600}
+.fix-cmp{width:100%;border-collapse:collapse;font-size:.9rem;table-layout:fixed}
+.fix-cmp .fix-c0{width:4.6em}
+.fix-cmp th,.fix-cmp td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line, #ddd);vertical-align:top;white-space:normal;overflow-wrap:anywhere}
+.fix-cmp td:first-child{color:var(--muted)}
+.fix-card input#fxNote{width:100%;box-sizing:border-box}
+.fix-say{border-left:4px solid var(--ink);padding:4px 8px}
+.fix-foot{position:sticky;bottom:0;background:var(--surface);margin:0 -16px;padding:12px 16px;border-top:1px solid var(--line, #ddd);display:flex;gap:8px;flex-wrap:wrap}
+.fix-foot .btn.primary{flex:1}
 /* delete work orders (v13) */
 .wo-delbar{align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
 .wo-delc{border:2px solid var(--bad)}

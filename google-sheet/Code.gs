@@ -77,7 +77,12 @@
 // Version 24 (13 Dec 2026): the office PC sends Unshipped only (no restricted role); the team loads any Amazon report as a file from
 //   any PC. amazonFeedWanted asks only for the reports still missing and not for one the PC said it cannot get (until the next Refresh);
 //   each report keeps who brought it (office PC or a person) and its own failure, so each tab is green on its own report.
-var VERSION = 24;
+// Version 25 (14 Dec 2026, team ask): tapping Fix on a custom order whose sheet changed without Change opens a pop-up in the app:
+//   Real change (the app writes Change into the Production column itself and makes the CH labels; a started net whose size
+//   changed: recut it, or make it again and keep the old net as a left-over), Sheet mistake or Replacement (the sent nets carry
+//   on as they are; the App status column tells the order team). A reason is always needed (cusfix). Who: managers, and the
+//   people a manager gives Fix rights to (WOFIXRIGHT, kept until taken away).
+var VERSION = 25;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -87,7 +92,7 @@ var LOCK_MIN = 15;          // first lock; doubles with every further lock, up t
 var LEVELS = ['Worker', 'Manager', 'Admin', 'Owner']; // Owner = the business owner: everything an admin can do, plus reset
 // Scan types that need more than Worker level. Everything else (production steps, rack-in, IN, OUT, pick, refill,
 // empty, swap, returns, undo of your own scan) is open to every signed-in worker.
-var NEEDS = { WOLEFT: 'Manager', WOCLOSE: 'Manager', WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
+var NEEDS = { WOLEFT: 'Manager', WOCLOSE: 'Manager', WONETDEL: 'Manager', WOSHORT: 'Manager', WODEST: 'Manager', WODELETE: 'Manager', WOBULK: 'Manager', WOSET: 'Manager', WODUE: 'Manager', WORIGHT: 'Manager', WOFIXRIGHT: 'Manager', BATCH: 'Manager', COUNT: 'Manager', BOXCOUNT: 'Manager', COUNTDONE: 'Manager', PICKLIST: 'Manager', PICKBACK: 'Manager', PICKUNDO: 'Manager', PICKDEL: 'Manager', COUNTDROP: 'Manager', BOXSET: 'Manager', BOXQTY: 'Manager', WORKER: 'Admin', RESTORE: 'Admin', RESET: 'Owner' };
 
 var STAGES = ['Label printed', 'Cutting', 'Stitching · base', 'Stitching · sides', 'Final finishing', 'Packing', 'On rack'];
 var TABS = {
@@ -371,6 +376,7 @@ function doPost(e) {
     if (body.action === 'wocreate') { var cr = woCreate_(me, body); woFlush_(); return json_(cr); }
     if (body.action === 'cussend') { var cs = cusSend_(me, body); woFlush_(); return json_(cs); }
     if (body.action === 'cuschange') { var cc = cusChange_(me, body); woFlush_(); return json_(cc); }
+    if (body.action === 'cusfix') { var cf = cusFix_(me, body); woFlush_(); return json_(cf); }
     if (body.action === 'cusconfig') return json_(cusConfig_(me, body));
     if (/^amz/.test(String(body.action || ''))) { var am = amzAction_(me, body); woFlush_(); return json_(am); } // Amazon orders (version 23)
     var scans = rows_('Scans'), seen = {}, mine = {};
@@ -873,6 +879,10 @@ function woSeen_(seen, mine) { // ids of the last work order scans (an event sav
 // label printing rights for the day: a manager gives them to anyone (e.g. whoever is at the computer today)
 function rights_() { try { var x = JSON.parse(PropertiesService.getScriptProperties().getProperty('LABEL_RIGHTS') || '{}'); return x.day === day_(new Date()) ? (x.ids || []) : []; } catch (e) { return []; } }
 function canLabels_(me) { return atLeast_(me.level, 'Manager') || rights_().indexOf(me.id) >= 0; }
+// Fix rights (version 25): a manager lets someone resolve custom order changes (the Fix pop-up). Kept until a manager takes them away.
+function fixRights_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('FIX_RIGHTS') || '[]'); } catch (e) { return []; } }
+function canFix_(me) { return atLeast_(me.level, 'Manager') || fixRights_().indexOf(me.id) >= 0; }
+function fixRightsSet_(id, on) { var ids = fixRights_().filter(function (x) { return x !== id; }); if (on) ids.push(id); PropertiesService.getScriptProperties().setProperty('FIX_RIGHTS', JSON.stringify(ids)); }
 function rightsSet_(id, on) {
   var ids = rights_().filter(function (x) { return x !== id; }); if (on) ids.push(id);
   PropertiesService.getScriptProperties().setProperty('LABEL_RIGHTS', JSON.stringify({ day: day_(new Date()), ids: ids }));
@@ -1078,6 +1088,12 @@ function woApply_(ev, me, station) {
     var b = badge_(ev.badge); if (!findRow_('Workers', b)) return 'Unknown employee number ' + ev.badge + '.';
     rightsSet_(b, !!ev.on);
     W.prod.push([ev.id, t, b, workerName_(b), '', '', '', '', ev.on ? 'Label printing today: given' : 'Label printing today: taken away', '', '', '', '', me.id, station, '', '', '']);
+    return null;
+  }
+  if (ev.type === 'WOFIXRIGHT') {
+    var fb = badge_(ev.badge); if (!findRow_('Workers', fb)) return 'Unknown employee number ' + ev.badge + '.';
+    fixRightsSet_(fb, !!ev.on);
+    W.prod.push([ev.id, t, fb, workerName_(fb), '', '', '', '', ev.on ? 'Fix custom order changes: given' : 'Fix custom order changes: taken away', '', '', '', '', me.id, station, '', '', '']);
     return null;
   }
   if (ev.type === 'WOSHORT') return woShort_(ev, me, t, station);
@@ -1339,7 +1355,7 @@ function woRead_(me) {
     out.push(x);
   });
   var mgr = atLeast_(me.level, 'Manager'), since = day_(new Date(now - 35 * 864e5));
-  return { orders: out, rights: { me: canLabels_(me), ids: mgr ? rights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [], left: loList_() };
+  return { orders: out, rights: { me: canLabels_(me), ids: mgr ? rights_() : [], fix: canFix_(me), fixIds: mgr ? fixRights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [], left: loList_() };
 }
 // every night: the net rows of orders finished more than 14 days ago move to "WO nets done" (Production keeps every scan)
 function woArchive_(t) {
@@ -1459,7 +1475,12 @@ function cusScan_() {
         var c = cusCheck_(o, sent, true), d = cusDiff_(c, was);
         if (chg && d.diff) { c.change = d; c.problems = c.problems.concat(d.problems); out.push(c); return; }
         if (chg && !d.diff) { if (was.sub.ch) { already++; return; } c.change = d; c.problems = ['Production says Change, but nothing is different from what was sent in ' + was.cw + '. Check the size, colour and ship date in the sheet.']; out.push(c); return; }
-        if (d.diff && go && !d.fewer) { c.change = d; c.problems = ['The sheet is different from what was sent in ' + was.cw + ', but Production does not say Change. Check with the order team, then write Change.']; out.push(c); return; }
+        if (d.diff && go && !d.fewer) {
+          if (was.sub.keep && was.sub.keep.sig === cusSig_(d)) { already++; return; } // Fix said: sheet mistake or replacement, the sent nets carry on (version 25)
+          var other = c.problems.concat(d.problems), say = 'The sheet is different from what was sent in ' + was.cw + ', but Production does not say Change.';
+          c.change = d; if (!other.length) d.ask = 1; // nothing else wrong: the Fix pop-up resolves it in the app
+          c.problems = other.concat([say + (other.length ? ' Fix the row in the sheet first.' : '')]); out.push(c); return;
+        }
         if (go) already++; return;
       }
       if (app) { if (go || chg) already++; return; }
@@ -1499,9 +1520,9 @@ function cusCheck_(o, sent, chg) { // what production needs from one order, and 
   return { tab: o.tab, row: o.row, id: k.id, key: k.key, rep: rep && before.length ? before.length : 0, ship: o.ship, shipT: cusShipT_(o.ship), lines: lines, total: total, problems: bad, rows: [o.row].concat(o.lines.map(function (l) { return l.row; })).filter(function (x, i, a) { return a.indexOf(x) === i; }) };
 }
 function cusList_(me) {
-  if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can see custom orders.' };
+  if (!canLabels_(me) && !canFix_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can see custom orders.' };
   var x = cusScan_(), L = loKept_(); x.orders.forEach(function (o) { delete o.rows; if (!o.change && !o.problems.length) o.left = loSuggest_(o, L); });
-  return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin') };
+  return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin'), fix: canFix_(me), send: canLabels_(me) };
 }
 function cusNetId_(l) { return 'CU-' + (l.door ? 'D' : 'W') + '-' + l.h + 'x' + l.w + '-' + l.unit + '-' + l.col + '-' + (l.vel || 0) + '-' + (l.royal ? 'R' : 'C'); }
 // send ticked orders to production: body.pick = [{ tab, row, id }]. Checked again here against the sheet as it is now.
@@ -1616,7 +1637,7 @@ function cusDiff_(c, was) { // the sheet now (c) against the nets the app has fo
   c.lines.forEach(function (l) { for (var q = 0; q < l.qty; q++) sh.push(cusNetId_(l)); });
   var left = app.slice(), rest = [];
   sh.forEach(function (id) { for (var j = 0; j < left.length; j++) if (cusSame_(left[j].net) === cusSame_(id)) { left.splice(j, 1); return; } rest.push(id); });
-  left.forEach(function (a, j) { if (j < rest.length) d.changed.push({ code: a.code, no: a.no, was: a.net, now: rest[j], st: a.st }); });
+  left.forEach(function (a, j) { if (j < rest.length) d.changed.push({ code: a.code, no: a.no, was: a.net, now: rest[j], st: a.st, step: Number(W.r[a.i][4]) || 0 }); });
   d.added = rest.slice(left.length); d.fewer = Math.max(0, left.length - rest.length);
   if (String(c.ship || '').trim() !== String(was.sub.ship || '').trim()) d.ship = { was: was.sub.ship || '', now: c.ship || '' };
   d.diff = !!(d.changed.length || d.added.length || d.fewer || d.ship);
@@ -1628,7 +1649,7 @@ function cusDiff_(c, was) { // the sheet now (c) against the nets the app has fo
 // "Make new labels" for a changed customer order (manager, or label printing today). The changed nets keep their step and get a new
 // barcode that was never used before, and CH1, CH2 ... on the label. A new ship date: every net of that customer order gets a new label.
 function cusChange_(me, body) {
-  if (!canLabels_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can make new labels.' };
+  if (!canLabels_(me) && !canFix_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can make new labels.' };
   var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
   var o = x.orders.filter(function (a) { return a.tab === body.tab && a.row === Number(body.row) && a.id === body.id && a.change; })[0];
   if (!o) return { ok: false, error: 'This change is not in the order sheet any more, or it was already done. Check the order sheet again.' };
@@ -2050,4 +2071,67 @@ function amzTrialDel_(me, t) { // the owner: every trial work order, send and ha
   if (!woLoad_().o.some(function (o) { return /^AW\d+$/.test(String(o[0])); })) PropertiesService.getScriptProperties().setProperty('WO_SEQ_AW', '0');
   amzLog_(me.id, 'Deleted trial data: ' + ids.length + ' work orders');
   return { ok: true, v: VERSION, orders: ids.length };
+}
+
+// ---- version 25: the Fix pop-up. The sheet differs from what was sent, but Production does not say Change. ----
+function cusSig_(d) { return JSON.stringify([(d.changed || []).map(function (x) { return x.code + '>' + cusSame_(x.now); }), (d.added || []).map(cusSame_), d.ship ? String(d.ship.now) : '']); }
+function cusProdCell_(o, word) { // write a word into the Production column of the order's first row (Change)
+  var cfg = cusCfg_(), ss = SpreadsheetApp.openById(cfg.id), sh = ss.getSheetByName(o.tab); if (!sh) return 'No tab called ' + o.tab + '.';
+  var wd = sh.getLastColumn(), cols = cusCols_(sh.getRange(1, 1, 1, wd).getDisplayValues()[0]); if (cols.prod < 0) return 'No Production column in ' + o.tab + '.';
+  if (cusKey_(sh.getRange(o.row, cols.id + 1).getDisplayValues()[0][0]).id !== o.id) return 'The rows of the order sheet moved. Check the order sheet again.';
+  sh.getRange(o.row, cols.prod + 1).setValue(word);
+  if (SpreadsheetApp.flush) SpreadsheetApp.flush();
+  return null;
+}
+// body: tab, row, id, act (change | mistake | repl), recut (yes | no, for started nets whose size changed), reason, note
+function cusFix_(me, body) {
+  if (!canFix_(me)) return { ok: false, error: 'Only a manager, or someone a manager gave Fix rights, can fix a changed order.' };
+  var act = String(body.act || ''), why = String(body.reason || '').trim().slice(0, 80), note = String(body.note || '').trim().slice(0, 200), t = new Date();
+  if (['change', 'mistake', 'repl'].indexOf(act) < 0) return { ok: false, error: 'Pick Real change, Sheet mistake or Replacement.' };
+  if (!why) return { ok: false, error: 'Say why.' };
+  var full = why + (note ? ' · ' + note : ''), who = workerName_(me.id);
+  var x = cusScan_(); if (x.error) return { ok: false, error: x.error };
+  var o = x.orders.filter(function (a) { return a.tab === body.tab && a.row === Number(body.row) && a.id === body.id && a.change && a.change.ask; })[0];
+  if (!o) return { ok: false, error: 'This order does not need a fix any more, or the sheet changed again. Check the order sheet again.' };
+  var d = o.change;
+  if (act !== 'change') { // the sent nets carry on as they are: remember this sheet state so it is not flagged again
+    var W = woLoad_(), oi = W.oidx[d.cw]; if (oi == null) return { ok: false, error: d.cw + ' not found.' };
+    var row = W.o[oi], c0 = cusOf_(row), was = cusSentOf_(W, o.tab, o.id, o.row), sb = c0 && c0.subs ? c0.subs.filter(function (a) { return was && a.key === was.sub.key && a.off === was.sub.off; })[0] : null;
+    if (!sb) return { ok: false, error: 'Check the order sheet again.' };
+    sb.keep = { sig: cusSig_(d), act: act, why: full, by: me.id, at: t.toISOString() };
+    var when = Utilities.formatDate(t, Session.getScriptTimeZone(), 'dd MMM HH:mm');
+    var txt = (act === 'mistake' ? 'Sheet mistake · ' + d.cw + ' carries on as sent · please fix this row' : 'Replacement · ' + d.cw + ' carries on as sent') + ' · ' + when;
+    sb.st = txt; row[20] = JSON.stringify(c0); W.odirty[oi] = 1;
+    (WO_.cus = WO_.cus || []).push({ c: sb, text: txt });
+    var say = (act === 'mistake' ? 'Fix ' + o.id + ': sheet mistake, ' : 'Fix ' + o.id + ': replacement, ') + d.cw + ' carries on as sent · reason: ' + full;
+    W.prod.push(['FIX-' + d.cw + '-' + sb.key + '-' + t.getTime(), t, me.id, who, d.cw, '', row[1], '', say.slice(0, 480), '', '', full, '', me.id, body.station || '', '', '', '']);
+    sheet_('Scans').appendRow(['FIX-' + d.cw + '-' + sb.key + '-' + t.getTime(), t, 'CUSFIX', me.id, who, d.cw, '', '', 0, '', '', say.slice(0, 480), body.station || '', full]);
+    return { ok: true, v: VERSION, act: act };
+  }
+  var err = cusProdCell_(o, 'Change'); if (err) return { ok: false, error: err };
+  var r = cusChange_(me, body);
+  if (!r.ok) return r;
+  // a net that was already started and changed: recut it (keeps its step), or make it again and keep the old net as a left-over
+  var W2 = woLoad_(), back = [], kept = [], recount = false;
+  (r.changed || []).forEach(function (c) {
+    var j = W2.idx[c.code]; if (j == null) return;
+    var rw = W2.r[j].slice(), started = (Number(rw[4]) || 0) > 0 || String(rw[5]) !== 'wait', a = cusNet_(c.was), b = cusNet_(c.now);
+    if (!started || String(rw[5]) === 'shipped') return;
+    var sizeOnly = a && b && a.door === b.door && a.col === b.col && a.unit === b.unit;
+    if (sizeOnly && String(body.recut) === 'yes') return; // production recuts the same net
+    var before = rw.slice(4); if (['ready', 'closed', 'rejected'].indexOf(String(rw[5])) >= 0) recount = true;
+    for (var k = 0; k < 5; k++) rw[12 + k] = '';
+    rw[4] = 0; rw[5] = 'wait'; rw[10] = ''; rw[6] = me.id; rw[7] = t; rw[17] = 'Changed CH' + r.ch + ': make again';
+    woSet_(j, rw);
+    W2.prod.push(prodRow_({ id: 'FIXB-' + c.code }, t, me.id, rw, 0, 'Fix: back to Cutting (changed CH' + r.ch + ')', { station: body.station || '', before: before, after: woState_(rw) }));
+    back.push(c.code);
+    var ln = loEvent_({ id: 'FIXL-' + c.code, act: 'keep', net: c.was, from: o.id, code: c.code, place: '', note: 'Changed CH' + r.ch }, me, t, body.station || '');
+    if (!ln) kept.push(c.code);
+  });
+  if (recount) woOrderUpdate_(d.cw, t); // only counts change it (a recount would put the App status back to In production)
+  var say2 = 'Fix ' + o.id + ': real change, Change written in the order sheet, CH' + r.ch + (back.length ? ', ' + back.length + ' net' + (back.length > 1 ? 's' : '') + ' back to Cutting (old net kept as a left-over)' : '') + ' · reason: ' + full;
+  sheet_('Scans').appendRow(['FIX-' + d.cw + '-' + t.getTime(), t, 'CUSFIX', me.id, who, d.cw, '', '', r.codes.length, '', '', say2.slice(0, 480), body.station || '', full]);
+  if (back.length) { woFlush_(); var W3 = woLoad_(); r.order = woOrderOut_(W3.o[W3.oidx[d.cw]]); r.order.nets = woNetsOut_(d.cw); }
+  r.back = back; r.kept = kept; r.act = act;
+  return r;
 }
