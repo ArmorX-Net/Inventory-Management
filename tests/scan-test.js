@@ -632,22 +632,23 @@ const STEPS = [
     const own = Object.assign({}, STATE, { settings: { batchSize: '50x25', sheetUrl: 'https://script.google.com/macros/s/TEST/exec' }, auth: { t: 'EMP-00.' + (Date.now() + 864e5) + '.sig', exp: Date.now() + 864e5, id: 'EMP-00', name: 'Owner', level: 'Owner' } });
     await pa.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.__printed = 0; window.print = () => { window.__printed++; }; }, JSON.stringify(own));
     await pa.goto('file://' + path.join(__dirname, '..', 'index.html') + '#scan'); await pa.waitForSelector('#scanIn'); await pa.waitForTimeout(1200);
-    await pa.evaluate(() => { location.hash = 'amazon'; }); await pa.waitForSelector('#amzIn');
-    expect('v23: the owner opens Amazon orders; it says TRIAL and the data is green', /TRIAL/.test(await pa.textContent('h2')) && /up to date/.test(await pa.textContent('#amzSt')));
-    // v24 (owner 13 Dec 2026): every report can be loaded by hand from any PC; a wrong file loads nothing
-    expect('v24: the Amazon files box lists Waiting for pickup, Unshipped and Picked up, each with a Load button and a Seller Central link', (await pa.$$('.amz-files .amz-frow')).length === 3 && (await pa.$$('.amz-files [data-amz-load]')).length === 3 && (await pa.$$('.amz-files a[href*="sellercentral.amazon.in"]')).length === 3);
-    await pa.click('.amz-files summary');
+    await pa.evaluate(() => { location.hash = 'amazon'; }); await pa.waitForSelector('.amz-jobs');
+    // owner 19 Dec 2026: a simple page: three jobs, each in 3 steps; files only (no Refresh, no office PC)
+    expect('v27.2: Amazon orders opens on three jobs (Make, Pack, Hand over), each with 3 steps, TRIAL shown', /TRIAL/.test(await pa.textContent('h2')) && (await pa.$$('.amz-job')).length === 3 && (await pa.$$('.amz-job .amz-mini i')).length === 9);
+    expect('v27.2: no Refresh button and no office PC words anywhere on the page', !/Refresh|office PC/i.test(await pa.textContent('#app')));
+    expect('v27.2: the home cards say the files are loaded and what is waiting', /File loaded[\s\S]*nets? to make/.test(await pa.textContent('[data-amz-go="make"]')) && /0 of 3 scanned/.test(await pa.textContent('[data-amz-go="pack"]')));
+    await pa.click('[data-amz-go="pack"]'); await pa.waitForSelector('#amzIn');
+    expect('v27.2: Pack: step 1 shows the Waiting for pickup file loaded with a big tick (3 parcels), steps numbered 1 2 3', /Waiting for pickup file loaded[\s\S]*3 parcels/.test(await pa.textContent('.amz-step')) && (await pa.$$('.amz-step')).length === 3 && !!(await pa.$('.amz-step.amz-done .amz-tick')));
+    await pa.click('[data-tip="AMZPACK"]');
+    expect('v27.2: the "i" on the scan step explains the printer order', /First label out of the printer first/.test(await pa.textContent('body')));
+    await pa.click('#tipPop button[data-tipx]');
+    // every file can be loaded by hand from any PC; a wrong file loads nothing
     const [fc] = await Promise.all([pa.waitForEvent('filechooser'), pa.click('[data-amz-load="W"]')]);
     await fc.setFiles({ name: 'unshipped.txt', mimeType: 'text/plain', buffer: Buffer.from('order-id\torder-item-id\tpromise-date\tsku\tquantity-to-ship\tbuyer-name\n171-0000009-0000009\t9\t2026-12-15\tMQ-60x90-BK\t1\tSecret\n') });
     await pa.waitForFunction(() => /Nothing was loaded/.test(document.body.textContent));
     expect('v24: the Unshipped file chosen for Waiting for pickup is refused, nothing is sent', /looks like the Unshipped orders report/.test(await pa.textContent('#app')) && !acts.some((b) => b.action === 'amzload'));
-    const [fc2] = await Promise.all([pa.waitForEvent('filechooser'), pa.click('[data-amz-load="U"]')]);
-    await fc2.setFiles({ name: 'unshipped.txt', mimeType: 'text/plain', buffer: Buffer.from('order-id\torder-item-id\tpromise-date\tsku\tquantity-to-ship\tbuyer-name\n171-0000009-0000009\t9\t2026-12-15\tMQ-60x90-BK\t1\tSecret\n') });
-    await pa.waitForFunction(() => /report loaded/.test(document.body.textContent));
-    const ld = acts.find((b) => b.action === 'amzload');
-    expect('v24: the same file loaded as Unshipped is sent, without the buyer name', ld && ld.report === 'UNSHIPPED' && ld.rows.length === 1 && !JSON.stringify(ld).includes('Secret'));
     for (const c of ['trk003', 'TRK001', 'NOPE99', 'TRK002', 'TRK001']) { await pa.fill('#amzIn', c); await pa.press('#amzIn', 'Enter'); }
-    expect('v23: a second scan of the same label is refused, an unknown one shows red', /Already scanned \(#2\)/.test(await pa.textContent('#amzFb')) && (await pa.$$('.amz-list tr.amz-bad')).length === 1 && /3<\/b> scanned = <b>3/.test(await pa.innerHTML('.amz-count')));
+    expect('v23: a second scan of the same label is refused, an unknown one shows red', /Already scanned \(#2\)/.test(await pa.textContent('#amzFb')) && (await pa.$$('.amz-list tr.amz-bad')).length === 1 && /3<\/b> scanned = <b>3/.test(await pa.innerHTML('.amz-go')));
     await pa.click('#amzPrint'); await pa.waitForTimeout(300);
     if (await pa.$('#pdfAsk')) await pa.click('#pdfAsk [data-pdf="print"], #pdfAsk button:last-child').catch(() => {});
     const stk = await pa.$$eval('#print-area .lbl-amz', (ls) => ls.map((l) => l.textContent));
@@ -657,17 +658,27 @@ const STEPS = [
     const sz = await pa.$eval('#print-area .lbl-amz', (l) => { const r = l.getBoundingClientRect(); return [r.width, r.height]; });
     await pa.emulateMedia({ media: 'screen' });
     expect('v23: a sticker is the Small label, 50 x 25 mm', Math.abs(sz[0] - 189) < 3 && Math.abs(sz[1] - 94.5) < 3);
+    expect('v27.2: after printing, step 3 says all 3 stickers are printed and offers a new batch', /All 3 stickers printed/.test(await pa.textContent('.amz-go')) && !!(await pa.$('#amzNew')));
     expect('v23: the pack page fits the phone', (await pa.evaluate(() => document.documentElement.scrollWidth)) <= 390);
-    await pa.click('[data-amz-tab="hand"]'); await pa.waitForSelector('#amzHIn');
+    await pa.click('#amzBack'); await pa.click('[data-amz-go="hand"]'); await pa.waitForSelector('#amzHIn');
     await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.waitForTimeout(400);
-    expect('v23: hand over: 1 of 3, a second scan refused, the scan is saved as an event', /1<\/b> of <b>3/.test(await pa.innerHTML('.amz-count')) && /Already handed over/.test(await pa.textContent('#amzFb')) && posted.filter((e) => e.type === 'AMZHAND' && e.trk === 'TRK002').length === 1);
-    await pa.click('[data-amz-tab="make"]'); await pa.waitForSelector('#amzSend');
+    expect('v23: hand over: 1 of 3, a second scan refused, the scan is saved as an event', /1<\/b> of <b>3/.test(await pa.innerHTML('#amzBody')) && /Already handed over/.test(await pa.textContent('#amzFb')) && posted.filter((e) => e.type === 'AMZHAND' && e.trk === 'TRK002').length === 1);
+    await pa.click('#amzBack'); await pa.click('[data-amz-go="make"]'); await pa.waitForSelector('#amzSend');
+    const [fc2] = await Promise.all([pa.waitForEvent('filechooser'), pa.click('[data-amz-load="U"]')]);
+    await fc2.setFiles({ name: 'unshipped.txt', mimeType: 'text/plain', buffer: Buffer.from('order-id\torder-item-id\tpromise-date\tsku\tquantity-to-ship\tbuyer-name\n171-0000009-0000009\t9\t2026-12-15\tMQ-60x90-BK\t1\tSecret\n') });
+    await pa.waitForFunction(() => /file loaded: 1 rows/.test(document.body.textContent));
+    const ld = acts.find((b) => b.action === 'amzload');
+    expect('v24: the Unshipped file loads on Make, without the buyer name', ld && ld.report === 'UNSHIPPED' && ld.rows.length === 1 && !JSON.stringify(ld).includes('Secret'));
+    await pa.waitForSelector('#amzSend');
     const mk = await pa.textContent('#amzBody');
     expect('v23: Make for the first ship date: cm size to make, feet = ready stock, custom order apart, other dates not shown', /60x90 cm Black[\s\S]*Make/.test(mk) && /3x4 ft White[\s\S]*Ready stock/.test(mk) && /Custom/.test(mk) && !/50x50/.test(mk) && /Send 2 nets/.test(mk));
     await pa.click('#amzSend'); await pa.click('#amzSendY'); await pa.waitForTimeout(600);
     expect('v23: Send sends only the ticked make line and prints a TRIAL WINDOW NET label per net', sendBody && sendBody.lines.length === 1 && sendBody.lines[0].order === '171-0000005-0000005' &&
       (await pa.$$eval('#print-area .lbl-cus', (ls) => ls.filter((l) => /TRIAL WINDOW NET/.test(l.textContent) && /3130/.test(l.textContent) && /15 Dec/.test(l.textContent)).length)) === 2);
+    expect('v27.2: after sending, step 3 says what was sent', /Sent 2 nets to production as AW001/.test(await pa.textContent('.amz-go')));
     expect('v23: the make page fits the phone', (await pa.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pa.goto('file://' + path.join(__dirname, '..', 'index.html') + '#help?q=amazon file'); await pa.waitForSelector('#hVer').catch(() => {}); await pa.waitForTimeout(500);
+    expect('v27.2: Help answers where to get the Amazon files (for people who can open the page)', /Where do I get the Amazon files/.test(await pa.textContent('#app')));
     await pa.close();
     // a manager on the same sheet in Trial: no page, no tab, and #amazon goes elsewhere
     const pm = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -678,6 +689,8 @@ const STEPS = [
     await pm.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(mgs));
     await pm.goto('file://' + path.join(__dirname, '..', 'index.html') + '#amazon'); await pm.waitForTimeout(1500);
     expect('v23 trial: a manager never sees Amazon orders (no tab, no More link, the link opens another page)', !(await pm.isVisible('#tabs a[href="#amazon"]')) && !(await pm.$('#tMoreP a[href="#amazon"]')) && !(await pm.$('#amzBody')) && !/Amazon/.test(await pm.textContent('#app')));
+    await pm.goto('file://' + path.join(__dirname, '..', 'index.html') + '#help?q=amazon file'); await pm.waitForTimeout(800);
+    expect('v27.2 trial: Help shows a manager no Amazon orders answers or topic', !/Where do I get the Amazon files|Amazon orders/.test(await pm.textContent('#app')));
     await pm.close();
   }
 

@@ -1,7 +1,7 @@
 // Help screen and printable cheat sheet. Plain words for the floor. Edit the answers here; the app searches them.
 // Rules: words must match what the app shows; no planning words; part-full or empty boxes are normal, never an error.
 // Each entry: t = topic, q = question, k = extra search words, a = answer (simple HTML: <b>, <br>, <ul><li>).
-window.HELP_TOPICS = ['Box codes and racks', 'Window and exhaust racks', 'Rack map', 'IN and OUT', 'Work orders', 'Scan station', 'Counting', 'Mistakes', 'Stock and dashboard', 'Printing', 'Sign-in'];
+window.HELP_TOPICS = ['Box codes and racks', 'Window and exhaust racks', 'Amazon orders', 'Rack map', 'IN and OUT', 'Work orders', 'Scan station', 'Counting', 'Mistakes', 'Stock and dashboard', 'Printing', 'Sign-in'];
 window.HELP_QA = [
   // ---- box codes and racks ----
   { t: 'Box codes and racks', q: 'What does a box code like AL-C5-R3 mean?', k: 'location code address shelf label rack side column row where read',
@@ -20,6 +20,22 @@ window.HELP_QA = [
     a: '<b>PICK</b> boxes are where pickers take nets from. Almost every box is a PICK box. Only 210x100 has <b>BACKUP</b> boxes (AR C1-C3 on R2 and R4). Pickers only pick from PICK boxes.' },
   { t: 'Box codes and racks', q: 'Window and exhaust nets?', k: 'window exhaust rack e',
     a: 'Racks A to D are door nets. Window nets are on racks <b>E to N</b> (outside). Exhaust nets are on the inside racks <b>O, P, Q</b>. See the topic <b>Window and exhaust racks</b>.' },
+
+  // ---- Amazon orders (owner 19 Dec 2026). amz: 1 = shown only to people who can open the Amazon orders page ----
+  { amz: 1, t: 'Amazon orders', q: 'What is the Amazon orders page for?', k: 'amazon orders page what for jobs make pack hand over stickers easy ship',
+    a: 'Three jobs, each in 3 steps:<br><b>Make window nets</b> (morning): upload the Unshipped file, check the list, send to production.<br><b>Pack parcels</b> (afternoon): upload the Waiting for pickup file, scan the shipping labels, print the stickers.<br><b>Hand over</b> (at pickup): scan each parcel as it goes to the courier.' },
+  { amz: 1, t: 'Amazon orders', q: 'Where do I get the Amazon files?', k: 'amazon file download seller central report waiting for pickup unshipped picked up easy ship upload where',
+    a: 'In Seller Central, on <b>any PC</b>: <b>Reports → Order reports</b>.<br><b>Waiting for pickup</b> and <b>Picked up</b>: Easy Ship tab, pick the report, Download.<br><b>Unshipped orders</b>: Unshipped orders, Request report, wait a minute, Download.<br>Then drop the file in the step 1 box on the page (or tap the box to choose it).' },
+  { amz: 1, t: 'Amazon orders', q: 'The app says "This is not the ... file"', k: 'wrong file not loaded nothing was loaded tracking-id column unshipped easy ship',
+    a: 'You picked a different report than the step asks for. Nothing was loaded. Pack and Hand over need <b>Waiting for pickup</b>; Make needs <b>Unshipped orders</b>. Download the right one and try again.' },
+  { amz: 1, t: 'Amazon orders', q: 'In what order do I scan the shipping labels?', k: 'pack scan order printer shipping label sticker sequence',
+    a: 'In the order they came out of the printer, first label first. The stickers then print in exactly that order, so the team can stick them on one by one without reading them.' },
+  { amz: 1, t: 'Amazon orders', q: 'A shipping label shows red: not in the file', k: 'red not found not in the waiting for pickup file label unknown',
+    a: 'That parcel is not in the Waiting for pickup file you loaded. Download a newer file and load it in step 1, then scan the label again. Remove the red line with ✕.' },
+  { amz: 1, t: 'Amazon orders', q: 'What do Make, From stock, Ready stock and Custom mean?', k: 'make from stock ready stock feet custom already sent list window',
+    a: '<b>Make</b>: goes to production when you send. <b>From stock</b>: the nets are on the racks (managers can add them to a pick list). <b>Ready stock (feet)</b>: feet sizes are always ready stock. <b>Custom</b>: a custom size order, sent from Custom size orders. <b>Already sent</b>: in a work order already, never sent twice.' },
+  { amz: 1, t: 'Amazon orders', q: 'The file is not from today', k: 'old file not from today yesterday amber warning',
+    a: 'The last file loaded is from an earlier day. You can still work, but new orders are missing. Download today\'s file and load it (Load a newer file).' },
 
   // ---- window and exhaust racks (owner 19 Dec 2026). w: 1 = shown only when window racks are open for this person ----
   { w: 1, t: 'Window and exhaust racks', q: 'Where are the window and exhaust nets?', k: 'window exhaust racks e f g h i j k l m n o p q inside outside where',
@@ -311,6 +327,33 @@ window.HELP_SHEET = [
 // The small "i" next to an action (owner 22 Nov 2026): three short lines for the floor. a = what it does, b = what you type, c = what changes.
 // Keep these short; when a screen's words change, change them here too.
 window.HELP_TIPS = {
+  AMZFILE: { h: 'Step 1: the Amazon file', more: 'Where do I get the Amazon files?', lines: [
+    ['Download', 'Seller Central on any PC: Reports → Order reports.'],
+    ['Upload', 'Drop the file in the box, or tap the box to choose it.'],
+    ['Newer file', 'Load a newer one any time. Nothing is sent twice.']] },
+  AMZPACK: { h: 'Scan the shipping labels', more: 'In what order do I scan the shipping labels?', lines: [
+    ['Order', 'First label out of the printer first.'],
+    ['Red line', 'Not in the file: load a newer file, or check the label.'],
+    ['Mistake', 'Tap ✕ to remove a line.']] },
+  AMZPRINT: { h: 'Print the stickers', lines: [
+    ['Small label', 'One sticker per parcel, in the scan order.'],
+    ['Stick', 'Stick them on one by one, same order.'],
+    ['A4 list', 'A4 packing list shows what goes in each parcel.']] },
+  AMZHAND: { h: 'Hand over', lines: [
+    ['Scan', 'Scan each parcel as the courier takes it.'],
+    ['Shipped', 'Ready custom nets of that order become Shipped.'],
+    ['Mistake', 'Tap Undo on the line.']] },
+  AMZCHECK: { h: 'Check nothing is left', lines: [
+    ['List', 'Parcels in the file that were not scanned yet.'],
+    ['Next morning', 'Load the Picked up file to see parcels Amazon did not pick up.']] },
+  AMZMAKE: { h: 'Check the list', more: 'What do Make, From stock, Ready stock and Custom mean?', lines: [
+    ['Ship dates', 'Tap the dates you want to make now.'],
+    ['Make', 'Ticked lines go to production.'],
+    ['Untick', 'Untick a line to leave it out.']] },
+  AMZSEND: { h: 'Send to production', lines: [
+    ['One order', 'All ticked nets become one work order.'],
+    ['Labels', 'One label per net, with the velcro roll size.'],
+    ['Undo', 'Delete that work order on Work orders.']] },
   WOPURP: { h: 'Where the nets go', more: 'What happens after Packing? Where does the net go?', lines: [
     ['Rack or Top', 'After Packing the nets go into stock: rack boxes, or on top of the racks.'],
     ['FBA, Bulk, Hold', 'Packed nets are kept apart as <b>Ready</b>. They are <b>not</b> stock.'],

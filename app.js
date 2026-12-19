@@ -3628,7 +3628,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       return { e: e, sc: sc };
     }).filter(function (x) { return x.sc > 0; }).sort(function (a, b) { return b.sc - a.sc; }).slice(0, 8).map(function (x) { return x.e; });
   }
-  function helpSeen(e) { return !e.w || winOn(); } // window answers only once window racks are open for this person
+  function helpSeen(e) { return (!e.w || winOn()) && (!e.amz || amzOk()); } // window answers only once window racks are open for this person
   function helpLive(text) { // answers made from the live data: a box code or a size typed in the search
     var out = [], t = String(text || '').toUpperCase().replace(/×/g, 'X');
     var m = /\b([A-Q])\s*([LRFB])\s*-?\s*C\s*(\d)\s*-?\s*R\s*(\d)\b/.exec(t);
@@ -3663,7 +3663,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   function viewHelp() {
     var start = decodeURIComponent(((location.hash || '').split('?q=')[1] || '').replace(/\+/g, ' '));
-    var topics = (window.HELP_TOPICS || []).filter(function (t) { return t !== 'Window and exhaust racks' || winOn(); });
+    var topics = (window.HELP_TOPICS || []).filter(function (t) { return (t !== 'Window and exhaust racks' || winOn()) && (t !== 'Amazon orders' || amzOk()); });
     h('<div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Help</h2><button class="btn" id="hPrint">Print cheat sheet</button></div>' +
       '<div class="card help-ver" id="hVer"></div>' +
       '<label class="f help-q">Type your question, a box code or a size<input id="hq" type="search" autocomplete="off" placeholder="e.g. room for 20, undo, AL-C5-R3, 210 90"></label>' +
@@ -4176,7 +4176,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '27.1', newV = null, lastTouch = Date.now();
+  var APP_V = '27.2', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
