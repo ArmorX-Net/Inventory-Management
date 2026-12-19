@@ -316,6 +316,15 @@
         out.push(ln);
       });
       out.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : a.order < b.order ? -1 : 1; });
+      if (L.racksOn()) { // window racks live (phase 2): the app's own stock, not the Inventory(CM) sheet. Rack boxes and the top count;
+        var free = {};   // nets already on an open pick list are not free. Earliest ship date takes the stock first. Feet without stock stay ready stock.
+        out.forEach(function (ln) {
+          if (ln.kind !== 'make' && ln.kind !== 'feet') return; var r = L.winStock(ln.k); if (!r) return;
+          if (free[r.id] == null) free[r.id] = r.free;
+          if (free[r.id] >= ln.qty) { free[r.id] -= ln.qty; ln.kind = 'stock'; ln.say = 'From stock · ' + r.where; ln.net = r.id; }
+        });
+        return out;
+      }
       if (stock) out.forEach(function (ln) { // earliest ship date takes the stock first
         if (ln.kind !== 'make') return; var key = ln.k.size + '-' + ln.k.c2, have = stock[key] || 0;
         if (have >= ln.qty) { stock[key] = have - ln.qty; ln.kind = 'stock'; ln.say = 'From stock'; }
@@ -331,19 +340,24 @@
       var nets = tick.reduce(function (a, l) { return a + l.qty; }, 0), cnt = function (k) { return list.filter(function (l) { return l.kind === k; }).reduce(function (a, l) { return a + l.qty; }, 0); };
       body((alerts.length ? '<div class="card amz-warn"><h3>Changed to custom after sending</h3>' + alerts.map(function (x) { return '<div>' + esc(x.order) + ' was sent in <b>' + esc(x.wo) + '</b> as ' + esc(x.sku) + ', but is now in the custom order sheet. Take its net out on Work orders.</div>'; }).join('') + '</div>' : '') +
         '<div class="card"><h3>Ship dates</h3><div class="chips">' + days.map(function (x) { return '<button type="button" class="chip' + (A.days[x] ? ' on' : '') + '" data-amz-day="' + esc(x) + '">' + esc(dayText(x)) + '</button>'; }).join('') + (days.length > 1 ? '<button type="button" class="chip" data-amz-day="*">All</button>' : '') + '</div>' +
-        (mg ? '<div class="amz-switch small"><b>Cm sizes:</b> <span class="chips"><button type="button" class="chip' + (d.check ? ' on' : '') + '" data-amz-chk="1">Check stock</button><button type="button" class="chip' + (d.check ? '' : ' on') + '" data-amz-chk="0">Send all cm sizes to production</button></span>' + (d.checkBy ? ' <span class="muted">set by ' + esc(d.checkBy) + ', ' + esc(L.fmtT(d.checkAt)) + '</span>' : '') + '</div>' : '<div class="small">' + (d.check ? 'Cm sizes: checked against stock.' : 'Cm sizes: all go to production.') + '</div>') +
-        (d.check && d.stockErr ? '<div class="small amz-badt">' + esc(d.stockErr) + '</div>' : '') +
+        (L.racksOn() ? '<div class="small">Checked against the stock on the racks and on top. Only what is not in stock goes to production.</div>' : mg ? '<div class="amz-switch small"><b>Cm sizes:</b> <span class="chips"><button type="button" class="chip' + (d.check ? ' on' : '') + '" data-amz-chk="1">Check stock</button><button type="button" class="chip' + (d.check ? '' : ' on') + '" data-amz-chk="0">Send all cm sizes to production</button></span>' + (d.checkBy ? ' <span class="muted">set by ' + esc(d.checkBy) + ', ' + esc(L.fmtT(d.checkAt)) + '</span>' : '') + '</div>' : '<div class="small">' + (d.check ? 'Cm sizes: checked against stock.' : 'Cm sizes: all go to production.') + '</div>') +
+        (d.check && d.stockErr && !L.racksOn() ? '<div class="small amz-badt">' + esc(d.stockErr) + '</div>' : '') +
         '<div class="small">' + cnt('make') + ' to make · ' + cnt('stock') + ' from stock · ' + cnt('feet') + ' ready stock (feet) · ' + cnt('custom') + ' custom · ' + cnt('sent') + ' already sent</div></div>' +
         (list.length ? '<div class="card"><table class="amz-list"><thead><tr><th></th><th>Ship</th><th>Net · order</th><th>Qty</th><th>What</th></tr></thead><tbody>' + list.map(function (l) {
           var k = l.order + '|' + l.item, can = l.kind === 'make' || l.kind === 'stock', on = can && !A.untick[k] && (l.kind === 'make' || (A.tickStock && A.tickStock[k]));
           return '<tr class="amz-k-' + l.kind + '"><td>' + (can ? '<input type="checkbox" data-amz-t="' + esc(k) + '" data-kind="' + l.kind + '"' + (on ? ' checked' : '') + '>' : '') + '</td><td>' + esc(dayText(l.day)) + (l.late ? ' <b>late</b>' : '') + '</td><td><b>' + esc(l.k.size + (l.k.feet ? ' ft' : ' cm') + ' ' + l.k.col) + '</b><br><span class="small muted">' + esc(l.order) + '</span></td><td>' + l.qty + '</td><td>' + esc(l.say) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="card small muted">' + (rows('U').length ? 'No window nets for these dates.' : 'No Unshipped orders yet: tap Refresh.') + '</div>') +
-        '<div class="card amz-go"><div class="row"><button type="button" class="btn primary" id="amzSend" data-n="' + nets + '"' + (nets && fresh('U') && !A.busy ? '' : ' disabled') + '>Send ' + nets + ' net' + (nets === 1 ? '' : 's') + ' to production and print labels</button><button type="button" class="btn" id="amzCut"' + (nets ? '' : ' disabled') + '>A4 cutting list</button></div>' +
+        '<div class="card amz-go"><div class="row"><button type="button" class="btn primary" id="amzSend" data-n="' + nets + '"' + (nets && fresh('U') && !A.busy ? '' : ' disabled') + '>Send ' + nets + ' net' + (nets === 1 ? '' : 's') + ' to production and print labels</button><button type="button" class="btn" id="amzCut"' + (nets ? '' : ' disabled') + '>A4 cutting list</button>' +
+          (L.racksOn() && L.can('Manager') && cnt('stock') ? '<button type="button" class="btn" id="amzPick">Add ' + cnt('stock') + ' from stock to a pick list</button>' : '') + '</div>' +
         (!fresh('U') && nets ? '<div class="small">Refresh Amazon data first: sending works only when it is green.</div>' : '') + '<div id="amzSure"></div>' + historyHtml() + '</div>');
       document.querySelectorAll('[data-amz-day]').forEach(function (b) { b.onclick = function () { var x = b.dataset.amzDay; if (x === '*') { A.days = {}; days.forEach(function (y) { A.days[y] = 1; }); } else if (A.days[x]) delete A.days[x]; else A.days[x] = 1; paint(); }; });
       document.querySelectorAll('[data-amz-t]').forEach(function (b) { b.onchange = function () { var k = b.dataset.amzT; if (b.dataset.kind === 'stock') { A.tickStock = A.tickStock || {}; if (b.checked) { A.tickStock[k] = 1; delete A.untick[k]; } else delete A.tickStock[k]; } else if (b.checked) delete A.untick[k]; else A.untick[k] = 1; paint(); }; });
       document.querySelectorAll('[data-amz-chk]').forEach(function (b) { b.onclick = function () { setCheck(b.dataset.amzChk === '1'); }; });
       el('amzCut').onclick = function () { cutSheet(tick); };
+      var pk = el('amzPick'); if (pk) pk.onclick = function () { // one tap: the From stock lines of these dates go into a new pick list (the manager checks it, then Final)
+        var by = {}; list.forEach(function (l) { if (l.kind === 'stock') by[l.sku] = (by[l.sku] || 0) + l.qty; });
+        L.toPick(Object.keys(by).map(function (k) { return k + ' ' + by[k]; }).join('\n'));
+      };
       el('amzSend').onclick = function () { askSend(tick); };
     }
     function historyHtml() {

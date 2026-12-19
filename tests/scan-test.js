@@ -749,7 +749,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 26\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 27\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -1199,6 +1199,12 @@ const STEPS = [
   pdf = await pdfOf('[data-pdf="pdf"]'); pg = pages(pdf.buf);
   const cc = []; for (const x of pg) cc.push(await decode(x, 2));
   expect('custom labels as PDF: Small pages, each barcode scans (' + cc.join(', ') + ')', pg.length >= 1 && pg.every((x) => Math.abs(x.w - 142.58) < 0.1) && cc.every((c) => /^\d+$/.test(c)));
+  // window work order labels (WOMQW, v27) as PDF: Small pages, each barcode scans at 203 dpi
+  await pp.goto(base + '#orders'); await pp.waitForSelector('#woTabs'); await pp.click('[data-wo-tab="new"]'); await pp.click('[data-wo-type="Window"]'); await pp.waitForSelector('[data-wo-type="Window"].primary');
+  await pp.fill('#woSize', '90x120'); await pp.selectOption('#woCol', 'Cream'); await pp.fill('#woQty', '2'); await pp.click('#woMakeB'); await pp.waitForSelector('#pdfAsk');
+  pdf = await pdfOf('[data-pdf="pdf"]'); pg = pages(pdf.buf);
+  const wpc = []; for (const x of pg) wpc.push(await decode(x, 2));
+  expect('window work order labels as PDF: 2 Small pages, each scans as its net (' + wpc.join(', ') + ')', pg.length === 2 && pg.every((x) => Math.abs(x.w - 142.58) < 0.1 && Math.abs(x.h - 71.15) < 0.1) && wpc[0] === 'WOMQW001-01/2' && wpc[1] === 'WOMQW001-02/2');
   // shelf labels on the Large roll: 4 x 6 in landscape pages
   await pp.goto(base + '#print'); await pp.waitForSelector('#pL');
   await pp.click('#pL'); await pp.click('[data-lsz="L"]'); await pp.waitForSelector('#pdfAsk');
@@ -1313,6 +1319,20 @@ const STEPS = [
   expect('Feedback: sent from the phone and listed with status New', (sw.fbLocal || []).some((x) => x.kind === 'Problem' && x.text === 'Size buttons too small') && /Size buttons too small[\s\S]*/.test(await pw.textContent('.fb-list')));
   await pw.selectOption('.fb-st', 'Planned'); await pw.waitForTimeout(150);
   expect('Feedback: a manager sets the status', (await SW()).fbLocal[0].status === 'Planned');
+  // phase 2 (v27): window and exhaust nets on the pick list, in walking order: inside room first, then outside A to N
+  await pw.evaluate(() => { location.hash = 'pick'; }); await pw.waitForSelector('#pIn');
+  await pw.fill('#pIn', 'MQ-120x90-BK 12\n20x20 Black 1\n80x190 Grey 2\nMQW-60x90-BK 1\n210x90 Black 1\n200x100 BK 1'); await pw.click('#pGo'); await pw.waitForSelector('#pFin');
+  const prow = await pw.$$eval('#pOut .sheet tbody tr', (a) => a.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+  const iw = (re) => prow.findIndex((x) => re.test(x));
+  expect('pick list: Inside room first (20x20 exhaust in OF), then Outside racks: doors, then windows; a top-only size says Top above (' + prow.length + ' rows)',
+    /Inside room/.test(prow[0]) && /OF-C1-R3/.test(prow[1]) && /20x20 Black/.test(prow[1]) && /Outside racks/.test(prow[2]) && iw(/210x90 Black/) > 2 && iw(/210x90 Black/) < iw(/90x120 Black/) && /Top above/.test(prow[iw(/80x190 Grey/)]));
+  expect('pick list: 12 of 90x120 Black = 10 from the box + 2 from the top box; 80x190 from the top above its side', /Pick 10 from the box \+ 2 from the top box/.test(prow[iw(/90x120 Black/)]) && /From the top above/.test(prow[iw(/80x190 Grey/)]));
+  expect('pick list: a door size written door-way (200x100 BK) is never read as a window', !prow.some((x) => /100x200/.test(x)));
+  expect('pick list: a custom MQW SKU is refused with a reason', /MQW-60x90-BK 1 \(custom size/.test(await pw.textContent('#pOut')));
+  expect('pick list with windows fits the phone', (await pw.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  await pw.click('[data-pchoice="WN-20x20-BK|drop"]'); await pw.click('[data-pchoice="DN-210x90-BK|drop"]'); await pw.click('#pFin'); await pw.click('#pYes'); await pw.waitForTimeout(200);
+  sw = await SW();
+  expect('pick list Final: window nets come off stock, the box first, then the top', sw.stock['WN-90x120-BK'] === 16 && sw.shelf['IR-C1-R3|WN-90x120-BK'].qty === 0 && sw.stock['WN-80x190-GR'] === 5 && Object.values(sw.picks).some((pk) => pk.lines['WN-90x120-BK'] && pk.lines['WN-90x120-BK'].qty === 12));
   await pw.close();
 
   const pl = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -1337,6 +1357,27 @@ const STEPS = [
   await pl.selectOption('#pSide', 'ER'); await pl.waitForTimeout(250);
   expect('Setup labels: a window side gets its RETURNS labels and a TOP label', /RETURNS/.test(await pl.textContent('#cntL, #prevL')) || /RETURNS/.test(await pl.evaluate(() => document.getElementById('prevL').textContent + document.getElementById('cntL').textContent)));
   expect('Setup labels page fits the laptop', (await pl.evaluate(() => document.documentElement.scrollWidth)) <= 1280);
+  // phase 3 (v27): window work orders WOMQW: one type per order, Small label with the velcro roll, Cutting / Stitching / Packing, Rack-in
+  await pl.evaluate(() => { location.hash = 'orders'; }); await pl.waitForSelector('#woTabs');
+  await pl.click('[data-wo-tab="new"]'); await pl.click('[data-wo-type="Window"]'); await pl.waitForSelector('[data-wo-type="Window"].primary');
+  expect('New work order: Window and exhaust nets offers the window colours', (await pl.$$eval('#woCol option', (a) => a.map((o) => o.textContent))).join() === 'Black,Grey,Cream,White,Yellow');
+  await pl.fill('#woSize', '120x90'); await pl.selectOption('#woCol', 'Black'); await pl.fill('#woQty', '2'); await pl.click('#woAdd');
+  await pl.click('.wo-paste summary'); await pl.fill('#woPaste', '3x4 ft White 1\n210x150 Brown 5'); await pl.click('#woCheck');
+  expect('a door line is left out of a window order', /cannot be read/.test(await pl.textContent('#woPrev')) && /210x150 Brown 5/.test(await pl.inputValue('#woPaste')));
+  await pl.click('#woMakeB'); await pl.waitForTimeout(400);
+  const wwl = await pl.$$eval('#print-area .lbl-wo', (l) => l.map((e) => { const b = e.getBoundingClientRect(); return { t: e.textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path'),
+    fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 && [...e.querySelectorAll('*')].every((c) => { const r = c.getBoundingClientRect(); return !r.width || (r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5); }) }; }));
+  expect('WOMQW001: 3 Small labels: WINDOW NET, velcro roll in mm, size small number first, colour, code; nothing cut', wwl.length === 3 && /WINDOW NET/.test(wwl[0].t) && /4330/.test(wwl[0].t) && /90x120/.test(wwl[0].t) && /BLACK/.test(wwl[0].t) && /WOMQW001-01\/3/.test(wwl[0].t) && /3x4 ft/.test(wwl[2].t) && /WHITE/.test(wwl[2].t) && /4397/.test(wwl[2].t) && wwl.every((x) => x.fits && x.bars) && (await pl.getAttribute('#print-area', 'class')) === 'lbl-S');
+  await pl.evaluate(() => { location.hash = 'scan'; }); await pl.waitForSelector('#scanIn');
+  const scl = async (c) => { await pl.fill('#scanIn', c); await pl.press('#scanIn', 'Enter'); await pl.waitForTimeout(80); };
+  const btl = async () => ((await pl.$('[data-wo]')) ? pl.textContent('[data-wo]') : ''), wseq = [];
+  for (let i = 0; i < 6; i++) { await scl('WOMQW001-01/3'); wseq.push(await btl()); await pl.click('[data-wo]'); }
+  expect('a window work order net: Cutting, Stitching, Packing, each Received then Done (' + wseq.join(', ') + ')', wseq.join('|') === 'Cutting: received|Cutting: done|Stitching: received|Stitching: done|Packing: received|Packing: done');
+  await scl('WOMQW001-01/3');
+  expect('Rack-in shows its window box IR-C1-R3', /IR-C1-R3/.test(await pl.textContent('.pa-loc')));
+  await scl('IR-C1-R3'); await pl.waitForTimeout(150);
+  const slw = await pl.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+  expect('Rack-in adds the window net to stock and to its box', slw.stock['WN-90x120-BK'] === 1 && slw.shelf['IR-C1-R3|WN-90x120-BK'].qty === 1 && slw.wo.orders.WOMQW001.nets[1].st === 'racked');
   await pl.close();
 
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
