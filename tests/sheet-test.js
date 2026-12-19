@@ -77,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 27 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 28 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -135,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 27', state().v === 27);
+expect('doGet says version 28', state().v === 28);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -379,8 +379,22 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('manager gives label printing for today; the worker can then make an order (number counts up)', !r.refused.length && (() => { const x = call({ action: 'wocreate', t: WK, req: 'rq2', orders: [{ net: WN, qty: 1 }] }); return x.ok && x.orders[0].id === 'WOMQD003'; })());
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
+  // version 28: label printing with a timeline (owner 19 Dec 2026): today, 7 days, 1 month, 6 months; taken back any time
+  const dk = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  expect('v28: given without days (old phone) = today only, the manager sees until today', get(T.token).wo.rights.untilIds['EMP-07'] === dk(0) && get(WK).wo.rights.until === dk(0));
+  r = as(T.token, [{ id: 'rt3', type: 'WORIGHT', badge: 'EMP-07', on: true, days: 30, t: at(0) }]);
+  expect('v28: given for 1 month: works until 29 days from today, logged with the date', !r.refused.length && get(T.token).wo.rights.untilIds['EMP-07'] === dk(29) && sheets.Production.data.some((x) => x[0] === 'rt3' && /given until/.test(x[8])));
+  expect('v28: a worker never sees who else has it', Object.keys(get(WK).wo.rights.untilIds).length === 0 && get(WK).wo.rights.ids.length === 0);
+  { const keep = props.LABEL_RIGHTS;
+    props.LABEL_RIGHTS = JSON.stringify({ until: { 'EMP-07': dk(-1) } });
+    expect('v28: the right stops after its last day', get(WK).wo.rights.me === false && !call({ action: 'wocreate', t: WK, req: 'rq-old', orders: [{ net: WN, qty: 1 }] }).ok);
+    props.LABEL_RIGHTS = JSON.stringify({ day: dk(0), ids: ['EMP-07'] });
+    expect('v28: rights saved by version 27 (today only) still work today', get(WK).wo.rights.me === true);
+    props.LABEL_RIGHTS = keep; }
+  r = as(T.token, [{ id: 'rt4', type: 'WORIGHT', badge: 'EMP-07', on: true, days: 182, t: at(0) }]);
+  expect('v28: given for 6 months: until 181 days from today', get(T.token).wo.rights.untilIds['EMP-07'] === dk(181));
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 27 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 28 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');

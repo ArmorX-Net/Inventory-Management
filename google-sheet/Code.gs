@@ -34,7 +34,7 @@
 //   Stitch base, Stitch sides, Final finishing, Packing (each Received, then Done), then Rack-in (net, then box: adds stock like IN).
 //   Tabs "Work orders" (one row per order), "WO nets" (one row per net, where it is now), "Production" (every scan, never deleted)
 //   and "Production daily" (per person, per step, per day: the numbers for the managers). Reject, send back for rework,
-//   manager fixes and whole-order steps, reprint (the old label stops working), due times, label printing rights for the day.
+//   manager fixes and whole-order steps, reprint (the old label stops working), due times, label printing rights (today, 7 days, 1 month, 6 months; v28).
 // Version 13 (23 Nov 2026): a manager or the owner deletes work orders: one, the ones ticked, or all (WODELETE, reason needed).
 //   The order, its nets (labels stop working) and, if chosen, its step history and the people's numbers for it go. Nets already
 //   racked in can come off stock and their box again (if chosen). Every deleted row is kept in the "WO deleted" tab first.
@@ -91,7 +91,9 @@
 //   Window racks switch leaves out). Window work orders WOMQW001 ... (their own numbers next to WOMQD): one order holds door nets or
 //   window/exhaust nets, never both; a window net goes Cutting, Stitching, Packing (as a custom window), then Rack-in (its box or the top
 //   above its side), Ready or Shipped like doors. A short pick list line of a window net can send it to production (WOSHORT).
-var VERSION = 27;
+// Version 28 (19 Dec 2026, owner): label printing rights with a timeline. A manager gives them for today, 7 days, 1 month or 6 months
+//   (WORIGHT days: 1, 7, 30, 182) and takes them back any time; the app shows who has them and until when.
+var VERSION = 28;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -902,16 +904,27 @@ function woSeen_(seen, mine) { // ids of the last work order scans (an event sav
   var k = Math.min(n - 1, 5000), v = P.getRange(n - k + 1, 1, k, 14).getValues();
   v.forEach(function (r) { var id = String(r[0]).split('#')[0]; if (id) { seen[id] = true; mine[id] = String(r[13]); } });
 }
-// label printing rights for the day: a manager gives them to anyone (e.g. whoever is at the computer today)
-function rights_() { try { var x = JSON.parse(PropertiesService.getScriptProperties().getProperty('LABEL_RIGHTS') || '{}'); return x.day === day_(new Date()) ? (x.ids || []) : []; } catch (e) { return []; } }
+// label printing rights (version 28, owner 19 Dec 2026): a manager gives them to anyone for today, 7 days, 1 month or 6 months, and takes them back
+//   any time. LABEL_RIGHTS = { until: { 'EMP-06': '2027-01-18' } } (last day it works); the old { day, ids } form (today only) still reads.
+function labelUntil_() {
+  try {
+    var x = JSON.parse(PropertiesService.getScriptProperties().getProperty('LABEL_RIGHTS') || '{}'), u = {}, t = day_(new Date()), out = {};
+    if (x.until) u = x.until; else if (x.day && x.ids) x.ids.forEach(function (id) { u[id] = x.day; });
+    Object.keys(u).forEach(function (id) { if (String(u[id]) >= t) out[id] = String(u[id]); });
+    return out;
+  } catch (e) { return {}; }
+}
+function rights_() { return Object.keys(labelUntil_()); }
 function canLabels_(me) { return atLeast_(me.level, 'Manager') || rights_().indexOf(me.id) >= 0; }
 // Fix rights (version 25): a manager lets someone resolve custom order changes (the Fix pop-up). Kept until a manager takes them away.
 function fixRights_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('FIX_RIGHTS') || '[]'); } catch (e) { return []; } }
 function canFix_(me) { return atLeast_(me.level, 'Manager') || fixRights_().indexOf(me.id) >= 0; }
 function fixRightsSet_(id, on) { var ids = fixRights_().filter(function (x) { return x !== id; }); if (on) ids.push(id); PropertiesService.getScriptProperties().setProperty('FIX_RIGHTS', JSON.stringify(ids)); }
-function rightsSet_(id, on) {
-  var ids = rights_().filter(function (x) { return x !== id; }); if (on) ids.push(id);
-  PropertiesService.getScriptProperties().setProperty('LABEL_RIGHTS', JSON.stringify({ day: day_(new Date()), ids: ids }));
+function rightsSet_(id, on, days) { // days: 1 = today only (old phones send none), 7, 30, 182; gives back the last day
+  var u = labelUntil_(); delete u[id];
+  if (on) { var d = new Date(); d.setDate(d.getDate() + Math.max(1, Math.min(366, Math.round(Number(days) || 1))) - 1); u[id] = day_(d); }
+  PropertiesService.getScriptProperties().setProperty('LABEL_RIGHTS', JSON.stringify({ until: u }));
+  return u[id] || '';
 }
 // net row: 0 Code, 1 Order, 2 No, 3 Net ID, 4 Step, 5 Status (wait / recv / rejected / racked / ready / shipped / closed = completed by hand), 6 Last by, 7 Last at,
 //   8 Box, 9 Label, 10 Received at, 11 Reworks, 12-16 who did Cutting ... Packing, 17 Note (why rejected or sent back),
@@ -1112,8 +1125,8 @@ function woApply_(ev, me, station) {
   }
   if (ev.type === 'WORIGHT') {
     var b = badge_(ev.badge); if (!findRow_('Workers', b)) return 'Unknown employee number ' + ev.badge + '.';
-    rightsSet_(b, !!ev.on);
-    W.prod.push([ev.id, t, b, workerName_(b), '', '', '', '', ev.on ? 'Label printing today: given' : 'Label printing today: taken away', '', '', '', '', me.id, station, '', '', '']);
+    var last = rightsSet_(b, !!ev.on, ev.days);
+    W.prod.push([ev.id, t, b, workerName_(b), '', '', '', '', ev.on ? 'Label printing: given until ' + last : 'Label printing: taken away', '', '', '', '', me.id, station, '', '', '']);
     return null;
   }
   if (ev.type === 'WOFIXRIGHT') {
@@ -1384,7 +1397,7 @@ function woRead_(me) {
     out.push(x);
   });
   var mgr = atLeast_(me.level, 'Manager'), since = day_(new Date(now - 35 * 864e5));
-  return { orders: out, rights: { me: canLabels_(me), ids: mgr ? rights_() : [], fix: canFix_(me), fixIds: mgr ? fixRights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [], left: loList_() };
+  return { orders: out, rights: { me: canLabels_(me), until: labelUntil_()[me.id] || '', ids: mgr ? rights_() : [], untilIds: mgr ? labelUntil_() : {}, fix: canFix_(me), fixIds: mgr ? fixRights_() : [] }, daily: mgr ? prodDaily_(function (d) { return d >= since; }) : [], left: loList_() };
 }
 // every night: the net rows of orders finished more than 14 days ago move to "WO nets done" (Production keeps every scan)
 function woArchive_(t) {

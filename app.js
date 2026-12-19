@@ -3178,9 +3178,10 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         return '<tr>' + (delOk ? '<td class="wo-c-tick"><input type="checkbox" data-wo-tick="' + esc(o.id) + '"' + (woView.tick[o.id] ? ' checked' : '') + ' aria-label="Tick ' + esc(o.id) + '"></td>' : '') + '<td class="wo-c-id"><button type="button" class="linkbtn wo-idl" data-wo-open="' + esc(o.id) + '"><code>' + esc(o.id) + '</code></button>' + (o.purpose === 'Custom' && o.custom ? woCusIds(o) : '') + (o.wait ? ' <span class="pill p-warn">labels not printed</span>' : '') + '</td><td class="wo-c-nets">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woWhat(o))) + ' · <b>' + o.qty + '</b></td>' +
           '<td class="small wrap" data-l="Goes to">' + esc(woPurShort(o)) + (woOwedLeft(o) ? ' · <b>' + woOwedLeft(o) + ' owed</b>' : '') + (o.note ? '<div class="muted">' + esc(o.note) + '</div>' : '') + '</td><td data-l="Ready">' + (rd ? rd.go + '/' + rd.of + (rd.of && rd.go === rd.of ? ' <span class="pill p-ok">All ready</span>' : '') : '') + '</td><td class="small wrap wo-c-where" data-l="Where">' + esc(woProgress(o)) + '</td><td data-l="Due">' + esc(woDueText(o)) + (woLate(o) ? ' <span class="pill p-bad">Late</span>' : '') + (o.state === 'done' && o.due && o.finished > o.due ? ' <span class="pill p-warn">Was late</span>' : '') + '</td><td class="muted small" data-l="Made">' + esc(woWhen(o.created)) + ' · ' + esc(o.by || '') + '</td><td class="wo-c-act"><button class="btn" data-wo-open="' + esc(o.id) + '">Open</button>' + (o.nets ? '<button class="btn' + (o.wait ? ' primary' : '') + '" data-wo-print="' + esc(o.id) + '">' + (o.wait ? 'Print ' + o.qty + ' labels' : 'Print labels') + '</button>' : '') + '</td></tr>'; }).join('') ||
         '<tr><td colspan="' + (delOk ? 9 : 8) + '" class="muted">No ' + (woView.filter === 'open' ? 'open ' : woView.filter === 'done' ? 'finished ' : '') + 'work orders.</td></tr>') + '</tbody></table></div>' + (listAll > list.length ? '<div class="row wo-more"><button type="button" class="btn" id="woMore">Show ' + Math.min(30, listAll - list.length) + ' more</button><span class="small muted">' + list.length + ' of ' + listAll + ' shown</span></div>' : '') + '</div>' +
-      (mgr ? '<details class="card wo-rights"><summary><b>Label printing today</b> ' + tipBtn('WORIGHTS') + ' <span class="small muted">' + (rights.length ? rights.map(function (id) { return esc(wname(id)); }).join(', ') : 'only managers') + '</span></summary><div class="small muted">Give someone the right to make orders and print labels for today only. It ends at midnight.</div>' +
-        '<div class="row" style="align-items:flex-end"><label class="f">Person<select id="woRP">' + people.filter(function (w) { return rights.indexOf(w.id) < 0; }).map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + ' (' + esc(w.id) + ')</option>'; }).join('') + '</select></label><button class="btn" id="woRGive" type="button">Give for today</button></div>' +
-        '<div class="small">' + (rights.length ? 'Today: ' + rights.map(function (id) { return '<b>' + esc(wname(id)) + '</b> <button type="button" class="linkbtn" data-wo-rtake="' + esc(id) + '">take away</button>'; }).join(' · ') : 'Nobody else today.') + '</div></details>' : '') +
+      (mgr ? '<details class="card wo-rights"><summary><b>Label printing</b> ' + tipBtn('WORIGHTS') + ' <span class="small muted">' + (rights.length ? rights.map(function (id) { return esc(wname(id)); }).join(', ') : 'only managers') + '</span></summary><div class="small muted">Let someone make work orders and print all labels, for as long as you choose. Take it back any time.</div>' +
+        '<div class="row" style="align-items:flex-end"><label class="f">Person<select id="woRP">' + people.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + ' (' + esc(w.id) + ')' + (rights.indexOf(w.id) >= 0 ? ' · has it' : '') + '</option>'; }).join('') + '</select></label></div>' +
+        '<div class="row wo-rdays">' + RIGHT_DAYS.map(function (d) { return '<button class="btn" type="button" data-wo-rgive="' + d[0] + '">' + d[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="small">' + (rights.length ? rights.map(function (id) { return '<b>' + esc(wname(id)) + '</b> ' + esc(rightUntilText(id)) + ' <button type="button" class="linkbtn" data-wo-rtake="' + esc(id) + '">take back</button>'; }).join(' · ') : 'Nobody else has it.') + '</div></details>' : '') +
       (mgr && cusOn() && fixOn() && sheetOn() ? (function () { var fx = (S.wo.rights && S.wo.rights.fixIds) || [];
         return '<details class="card wo-rights"><summary><b>Fix custom order changes</b> ' + tipBtn('CUSFIX') + ' <span class="small muted">' + (fx.length ? fx.map(function (id) { return esc(wname(id)); }).join(', ') : 'only managers') + '</span></summary><div class="small muted">Let someone use <b>Fix</b> on Custom size orders. It stays until you take it away.</div>' +
         '<div class="row" style="align-items:flex-end"><label class="f">Person<select id="woFP">' + people.filter(function (w) { return fx.indexOf(w.id) < 0 && w.level !== 'Manager' && w.level !== 'Admin' && w.level !== 'Owner'; }).map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name) + ' (' + esc(w.id) + ')</option>'; }).join('') + '</select></label><button class="btn" id="woFGive" type="button">Give</button></div>' +
@@ -3250,7 +3251,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       if (woView.lines.length) toast('The ' + woView.lines.length + ' line' + (woView.lines.length > 1 ? 's' : '') + ' added were cleared: door and window nets go in separate orders.');
       woView.type = b.dataset.woType; woView.lines = []; woView.tab = 'new'; viewOrders();
     }; });
-    var give = document.getElementById('woRGive'); if (give) give.onclick = function () { var id = document.getElementById('woRP').value; if (!id) return; woRight(id, true); };
+    app.querySelectorAll('[data-wo-rgive]').forEach(function (b) { b.onclick = function () { var id = document.getElementById('woRP').value; if (!id) return; woRight(id, true, Number(b.dataset.woRgive)); }; });
     app.querySelectorAll('[data-wo-rtake]').forEach(function (b) { b.onclick = function () { woRight(b.dataset.woRtake, false); }; });
     var fgive = document.getElementById('woFGive'); if (fgive) fgive.onclick = function () { var id = document.getElementById('woFP').value; if (!id) return; woFixRight(id, true); };
     app.querySelectorAll('[data-wo-ftake]').forEach(function (b) { b.onclick = function () { woFixRight(b.dataset.woFtake, false); }; });
@@ -3341,10 +3342,20 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     addLog({ type: 'WOFIXRIGHT', who: sess.emp, badge: id, on: on, note: (on ? 'Fix custom order changes given to ' : 'Fix custom order changes taken from ') + wname(id) }); save();
     toast(on ? wname(id) + ' can fix custom order changes.' : wname(id) + ' can no longer fix custom order changes.'); viewOrders();
   }
-  function woRight(id, on) {
-    var r = woState().rights; r.ids = (r.ids || []).filter(function (x) { return x !== id; }); if (on) r.ids.push(id);
-    addLog({ type: 'WORIGHT', who: sess.emp, badge: id, on: on, note: (on ? 'Label printing today given to ' : 'Label printing today taken from ') + wname(id) }); save();
-    toast(on ? wname(id) + ' can make orders and print labels today.' : wname(id) + ' can no longer print labels today.'); viewOrders();
+  // label printing (owner 19 Dec 2026, Code.gs v28): a manager gives it for today, 7 days, 1 month or 6 months and takes it back any time
+  var RIGHT_DAYS = [[1, 'Today'], [7, '7 days'], [30, '1 month'], [182, '6 months']];
+  function rightLastDay(days) { var d = new Date(); d.setDate(d.getDate() + days - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function rightUntilText(id) {
+    var u = (woState().rights.untilIds || {})[id]; if (!u) return ''; var d = new Date(u + 'T12:00:00');
+    return u === rightLastDay(1) ? '(today)' : '(until ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ')';
+  }
+  function woRight(id, on, days) {
+    var r = woState().rights; days = on ? (days || 1) : 0;
+    r.ids = (r.ids || []).filter(function (x) { return x !== id; }); if (on) r.ids.push(id);
+    r.untilIds = r.untilIds || {}; if (on) r.untilIds[id] = rightLastDay(days); else delete r.untilIds[id];
+    var how = on ? rightUntilText(id) : '';
+    addLog({ type: 'WORIGHT', who: sess.emp, badge: id, on: on, days: days || undefined, note: (on ? 'Label printing given to ' + wname(id) + ' ' + how : 'Label printing taken from ' + wname(id)) }); save();
+    toast(on ? wname(id) + ' can make orders and print labels ' + how.replace(/[()]/g, '') + '.' : wname(id) + ' can no longer print labels.'); viewOrders();
   }
   function woDetail(scroll) {
     var el = document.getElementById('woDetail'), o = woState().orders[woView.open]; if (!el) return;
@@ -4176,7 +4187,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '27.2', newV = null, lastTouch = Date.now();
+  var APP_V = '28.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
@@ -4240,13 +4251,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function paintNav() {
     var on = signedIn();
     document.getElementById('tabs').hidden = !on;
-    document.querySelectorAll('#tabs a').forEach(function (a) { var k = a.getAttribute('href').slice(1); a.hidden = k === 'orders' ? !canOrdersPage() : k === 'amazon' ? !amzOk() : !can(NEED[k] || 'Worker'); }); // Work orders: managers, or label printing today
+    document.querySelectorAll('#tabs a').forEach(function (a) { var k = a.getAttribute('href').slice(1); a.hidden = !navOk(k); }); // Work orders: managers, or label printing today
     var me = document.getElementById('meChip');
     if (me) { me.hidden = !on; if (on) { me.querySelector('.n').textContent = S.auth.name + (S.auth.level !== 'Worker' && S.auth.level !== S.auth.name ? ' · ' + S.auth.level : ''); } }
     paintBottom(on);
   }
   // phones (owner 2 Dec 2026): a bottom bar with the few pages each person uses most; "More" opens the rest
-  function navOk(k) { return k === 'orders' ? canOrdersPage() : k === 'amazon' ? amzOk() : can(NEED[k] || 'Worker'); }
+  function navOk(k) { return k === 'orders' ? canOrdersPage() : k === 'amazon' ? amzOk() : k === 'print' ? can('Manager') || canOrders() : can(NEED[k] || 'Worker'); } // label printing rights also open Setup labels (owner 19 Dec 2026: all printing)
   var NAV_NAME = { amazon: 'Amazon orders', dashboard: 'Dashboard', scan: 'Scan', pick: 'Pick list', orders: 'Work orders', production: 'Production', stock: 'Stock', racks: 'Rack map', refill: 'Refill list', help: 'Help', print: 'Setup labels', log: 'Scan log', people: 'People', settings: 'Settings', feedback: 'Feedback', usage: 'How it is used' };
   var NAV_ICON = { dashboard: '▦', scan: '⌁', pick: '☰', orders: '⚙', racks: '▤', help: '?' };
   function paintBottom(on) {
@@ -4289,7 +4300,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     paintNav();
     if (!signedIn()) { document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.remove('on'); }); viewSignIn(); paintSync(); return; }
     var k = (location.hash || '').slice(1).split('?')[0]; // #help?q=words opens Help with a search
-    if (!VIEWS[k] || !can(NEED[k] || 'Worker') || (k === 'orders' && !canOrdersPage()) || (k === 'amazon' && !amzOk())) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
+    if (!VIEWS[k] || !navOk(k)) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + k); });
     paintTopMore(k);
     if (k === 'orders' && lastPage !== 'orders' && !woView.keep) woView.tab = ''; // coming back to Work orders: the Orders list again
