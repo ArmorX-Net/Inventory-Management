@@ -23,8 +23,23 @@ Owner decision 22 Nov 2026: pickers could not tell the colours apart in the shar
 | DL | 220x85 to 250x150 |
 
 * 4 racks x 2 sides x 6 columns x 5 rows = **240 boxes, all used**: 77 sizes x 3 colours + 9 boxes of 210x100. No R6 boxes.
-* Racks E onward are free for window and exhaust nets.
+* Racks E onward hold window nets; exhaust nets are on the inside racks O, P, Q (see the window layout below).
 * `window.LAYOUT_MOVES` in `data/doornets.js` records where the nets of each old v7 box went. If a box number was kept under an old box, the Stock page shows **Rack change: move box numbers** and a manager moves them in one go (two BOXQTY events per net, reason "Rack change"; totals stay the same).
+
+## Window and exhaust racks v3 (owner approved 19 Dec 2026, in the app from app 26.1)
+
+Source: the owner's plan workbook `Window_rack_plan_v3_inside_outside.xlsx` ("Every box" tab). `tools/make-windownets.py` turns it and the SKU master into `data/windownets.js`. No sales numbers are copied into the repo.
+
+1. **One size per column, one colour per row.** R3 Black, R4 Grey, R2 Cream, R1 White. **R5 = Returns**: kept empty for now (labelled RETURNS), not a stock box.
+2. **Sizes small to big, small number first** (90x120, never 120x90; no H or W for windows). Feet sizes sit next to their cm twin (3x4 ft right after 90x120).
+3. **Inside room: racks O, P, Q** (exhaust), each with a **F**ront face (towards packing) and a **B**ack face, read left to right as faced: OF, PF, QF (20x20 to 35x45), walk round the Q end, QB, PB, OB (35x50 to 50x90). Q is by the main door, O by the back door to rack N.
+4. **Outside: racks E to N** (windows), ER, EL ... NL, small to big.
+5. **No box size.** Window boxes hold what fits; the count is what the app keeps. The top of the racks is kept as boxes counted one by one, above the side of that size ("top above HR").
+6. **Top only:** Yellow exhaust nets, and window sizes that have no rack column (made to order), are kept only on top.
+
+* 26 sides x 6 columns x 5 rows = **780 boxes**: 624 stock boxes (156 sizes x 4 colours) + 156 Returns boxes.
+* 156 sizes on the racks (all 55 feet sizes, 36 exhaust sizes, 65 cm sizes). Ids: `WN-90x120-BK`, feet `WN-3x4FT-BK`; colours BK, GR, CR, WH, YW.
+* Window racks switch (Owner, Settings): Off (only the Owner), Managers, Everyone. Code.gs v26 refuses window nets for the others.
 
 ---
 

@@ -1,7 +1,7 @@
 // Help screen and printable cheat sheet. Plain words for the floor. Edit the answers here; the app searches them.
 // Rules: words must match what the app shows; no planning words; part-full or empty boxes are normal, never an error.
 // Each entry: t = topic, q = question, k = extra search words, a = answer (simple HTML: <b>, <br>, <ul><li>).
-window.HELP_TOPICS = ['Box codes and racks', 'Rack map', 'IN and OUT', 'Work orders', 'Scan station', 'Counting', 'Mistakes', 'Stock and dashboard', 'Printing', 'Sign-in'];
+window.HELP_TOPICS = ['Box codes and racks', 'Window and exhaust racks', 'Rack map', 'IN and OUT', 'Work orders', 'Scan station', 'Counting', 'Mistakes', 'Stock and dashboard', 'Printing', 'Sign-in'];
 window.HELP_QA = [
   // ---- box codes and racks ----
   { t: 'Box codes and racks', q: 'What does a box code like AL-C5-R3 mean?', k: 'location code address shelf label rack side column row where read',
@@ -19,7 +19,35 @@ window.HELP_QA = [
   { t: 'Box codes and racks', q: 'What are PICK and BACKUP boxes?', k: 'pick backup box role label',
     a: '<b>PICK</b> boxes are where pickers take nets from. Almost every box is a PICK box. Only 210x100 has <b>BACKUP</b> boxes (AR C1-C3 on R2 and R4). Pickers only pick from PICK boxes.' },
   { t: 'Box codes and racks', q: 'Window and exhaust nets?', k: 'window exhaust rack e',
-    a: 'Racks A to D are door nets. Window and exhaust nets will start at rack E.' },
+    a: 'Racks A to D are door nets. Window nets are on racks <b>E to N</b> (outside). Exhaust nets are on the inside racks <b>O, P, Q</b>. See the topic <b>Window and exhaust racks</b>.' },
+
+  // ---- window and exhaust racks (owner 19 Dec 2026). w: 1 = shown only when window racks are open for this person ----
+  { w: 1, t: 'Window and exhaust racks', q: 'Where are the window and exhaust nets?', k: 'window exhaust racks e f g h i j k l m n o p q inside outside where',
+    a: 'Outside, after the door racks: racks <b>E to N</b> hold window nets, from small to big, ER, EL, FR ... NL.<br>Inside the room: racks <b>O, P, Q</b> hold exhaust nets. Each inside rack has a <b>F</b>ront face (to the packing area) and a <b>B</b>ack face: OF, PF, QF, then round the Q end, QB, PB, OB.<br>Every column is one size. Type the size here in Help or on the Rack map to find its boxes.' },
+  { w: 1, t: 'Window and exhaust racks', q: 'Which row is which colour on the window racks?', k: 'row colour color black grey cream white r1 r2 r3 r4 r5 shelf',
+    a: 'On every window and exhaust rack the row tells the colour:<ul><li><b>R3</b> Black (waist height, sells most)</li><li><b>R4</b> Grey</li><li><b>R2</b> Cream</li><li><b>R1</b> White (floor)</li><li><b>R5</b> Returns: kept empty for now</li></ul>The column tells the size. One size and one colour in each box.' },
+  { w: 1, t: 'Window and exhaust racks', q: 'How do I type a window size?', k: 'window size type small number first 90x120 120x90 feet ft 3x4 either order',
+    a: 'Type the two numbers in any order: <b>90 120</b> and <b>120 90</b> both find <b>90x120</b>. Window sizes always show the small number first. Feet sizes: type <b>3 4</b> to find <b>3x4 ft</b>.<br>If the numbers are also a door size (80 190), the app asks <b>Door or window?</b> Tap the one in your hand.' },
+  { w: 1, t: 'Window and exhaust racks', q: 'How many window nets go in a box?', k: 'window box full how many cap holds size room',
+    a: 'Window boxes have no fixed number. Small sizes fit more, big sizes fewer. Put in what fits and tap the number you put in. The box count is what the app keeps.' },
+  { w: 1, t: 'Window and exhaust racks', q: 'What is the Returns box (R5)?', k: 'returns r5 empty reserve row 5 returned',
+    a: 'Row <b>R5</b> of every window and exhaust column is the <b>Returns</b> box. It stays <b>empty</b> for now: the way to use it is decided later. Put each net in the box of its own colour (R1 to R4).' },
+  { w: 1, t: 'Window and exhaust racks', q: 'Where does window stock on top go?', k: 'top above window extra stock boxes made to order yellow exhaust top only',
+    a: 'Extra window nets sit on top of the racks, <b>above the side of that size</b> (the app says e.g. "top above HR"). Boxes on top are counted one by one, e.g. 3 boxes (18, 20, 17) = 55. There is no full box size.<br><b>Yellow exhaust</b> nets and window sizes that have no rack box are kept <b>only on top</b>: IN and OUT show them as "top only".' },
+  { w: 1, t: 'Window and exhaust racks', q: 'How do I put window nets in a box on day zero?', k: 'day zero first count opening window start count in',
+    a: 'Scan station: tap <b>IN</b>, type the size, tap the colour. The app shows the box in big letters (e.g. <b>IR-C1-R3</b> · Black row). Put the nets in and tap how many. That number is the first count of the box and the stock.' },
+  { w: 1, t: 'Rack map', q: 'How do I see only doors, windows or exhaust on the Rack map?', k: 'drop down doors windows exhaust all choose type filter rack map',
+    a: 'At the top of the Rack map choose <b>Doors</b>, <b>Windows</b>, <b>Exhaust</b> or <b>All</b>. Stock, Dashboard, Refill list and labels have the same choice.' },
+  { w: 1, t: 'Rack map', q: 'How do I zoom the Rack map?', k: 'zoom in out fit floor plan bigger smaller ctrl wheel laptop',
+    a: 'On a laptop use <b>−</b> and <b>+</b> (or Ctrl + mouse wheel). The smallest step is the <b>floor plan</b>: every rack side as one tile, coloured by its stock. Tap a tile to open that side large. <b>Fit</b> goes back to normal.' },
+  { w: 1, t: 'Printing', q: 'How do I print window labels and signs?', k: 'print labels window exhaust doors everything side signs shelf labels returns top',
+    a: 'Setup labels: at the top choose <b>Doors</b>, <b>Windows and exhaust</b> or <b>Everything</b>. Side signs, the rack layout sheet and shelf labels follow that choice. Window shelf labels include the <b>RETURNS</b> labels for R5 and one <b>TOP</b> label per side for the boxes on top.' },
+
+  // ---- feedback ----
+  { t: 'Scan station', q: 'How do I tell you an idea or a problem?', k: 'feedback idea problem suggestion complaint tell send message improve',
+    a: 'Open <b>Feedback</b> (under <b>More</b> on a phone). Tap Idea, Problem, Question or Other, choose the page, type a few words and tap <b>Send</b>. It is saved on your phone first and sent when you are online. You see what you sent and its status: New, Planned, Done or Not doing.' },
+  { t: 'Stock and dashboard', q: 'Where do I see feedback and how the app is used? (managers)', k: 'feedback status planned done usage how used pages actions refused owner',
+    a: 'Managers: <b>Feedback</b> shows everyone\'s feedback. Change the status and add a reply. The Owner and admins: <b>How it is used</b> shows pages opened, main actions and refused scans per day and per person.' },
 
   // ---- rack map ----
   { t: 'Rack map', q: 'What do the colors on the Rack map mean?', k: 'green yellow orange red dashed legend healthy low out empty color tile',
@@ -222,6 +250,12 @@ window.HELP_SHEET = [
     ['Green / Yellow / Red', 'Total is healthy / low / out (red also = box marked empty). About the total, not this box.'],
     ['Number on a tile', 'How many nets the app has in that box.'],
     ['PICK / BACKUP', 'Pick from PICK boxes. Only 210x100 has BACKUP boxes.'] ] },
+  { h: 'Window and exhaust racks', w: 1, rows: [
+    ['Where', 'Windows: racks E-N outside. Exhaust: inside O, P, Q (F front, B back).'],
+    ['Column', 'One size, small to big. Small number first: 90x120.'],
+    ['Rows', 'R3 Black, R4 Grey, R2 Cream, R1 White, R5 Returns (empty).'],
+    ['Type a size', 'Any order: 90 120 = 120 90. Feet: 3 4 = 3x4 ft.'],
+    ['Top', 'Above the side of that size. Boxes counted one by one.'] ] },
   { h: 'IN: put nets in', rows: [
     ['1', 'Scan station: tap IN.'],
     ['2', 'Type the size in your hand (e.g. 210 90), tap the color.'],
@@ -335,6 +369,42 @@ window.HELP_TIPS = {
     ['When', 'The ready net leaves the warehouse (FBA truck, bulk buyer).'],
     ['What you do', 'Scan it, tap <b>Shipped</b>.'],
     ['What changes', 'The net is closed. Stock does not change (it was never in stock).']] },
+  WINCOL: { h: 'Window colours', more: 'Which row is which colour on the window racks?', lines: [
+    ['Rows', 'R3 Black, R4 Grey, R2 Cream, R1 White.'],
+    ['R5', 'Returns box: kept empty for now.'],
+    ['Tap', 'The colour of the net in your hand.']] },
+  WINSIZE: { h: 'Window sizes', more: 'How do I type a window size?', lines: [
+    ['Type', 'The two numbers, any order: 90 120 = 120 90.'],
+    ['Feet', 'Type 3 4 for 3x4 ft.'],
+    ['Door too?', 'Tap the one in your hand.']] },
+  TOPWIN: { h: 'Window boxes on top', more: 'Where does window stock on top go?', lines: [
+    ['Where', 'On top, above the side of that size.'],
+    ['Boxes', 'No full box size: type the nets in each box.'],
+    ['Top only', 'Yellow and sizes with no rack box stay on top.']] },
+  ZOOM: { h: 'Zoom', more: 'How do I zoom the Rack map?', lines: [
+    ['− and +', 'Smaller or bigger boxes. Ctrl + wheel works too.'],
+    ['Floor plan', 'The smallest step: one tile per side. Tap one to open it.'],
+    ['Fit', 'Back to normal.']] },
+  WINROWS: { h: 'Rows on window racks', more: 'Which row is which colour on the window racks?', lines: [
+    ['Column', 'One size.'],
+    ['Row', 'R3 Black, R4 Grey, R2 Cream, R1 White.'],
+    ['R5', 'Returns, empty for now.']] },
+  PRINTFOR: { h: 'Print for', more: 'How do I print window labels and signs?', lines: [
+    ['Doors', 'Racks A-D only.'],
+    ['Windows and exhaust', 'Racks E-N and inside O, P, Q.'],
+    ['Everything', 'All of them together.']] },
+  WINSWITCH: { h: 'Window racks (owner)', more: 'Where are the window and exhaust nets?', lines: [
+    ['Off', 'Only you see window nets, to try first.'],
+    ['Managers', 'Managers and you.'],
+    ['Everyone', 'The whole team: IN, OUT, Stock, Rack map, labels.']] },
+  FEEDBACK: { h: 'Feedback', more: 'How do I tell you an idea or a problem?', lines: [
+    ['What', 'An idea, a problem or a question about the app.'],
+    ['Send', 'Saved on this phone first, sent when online.'],
+    ['Status', 'New, Planned, Done or Not doing.']] },
+  USAGE: { h: 'How it is used', more: 'Where do I see feedback and how the app is used? (managers)', lines: [
+    ['What', 'Pages opened, main actions, refused scans.'],
+    ['Who', 'Per day and per person. Nothing people type.'],
+    ['When', 'Phones send it every few minutes.']] },
   IN: { h: 'IN · put nets in', more: 'How do I put nets in a box', lines: [
     ['What it does', 'You put nets in a box on the rack, or on top of the rack.'],
     ['What you type', 'The size, then tap the color. The app shows the box. Tap how many you put in.'],

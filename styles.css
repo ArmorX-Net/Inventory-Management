@@ -64,6 +64,7 @@ tr:last-child td{border-bottom:none}
 .p-ok{color:var(--ok)}.p-warn{color:var(--warn)}.p-bad{color:var(--bad)}.p-mute{color:var(--muted)}
 .sw{display:inline-block;width:10px;height:10px;border-radius:1px;margin-right:6px;vertical-align:0;border:1px solid var(--line)}
 .sw-Black{background:var(--bk)}.sw-Brown{background:var(--br)}.sw-Grey{background:var(--gr)}
+.sw-Cream{background:#eadfc4}.sw-White{background:#fff;box-shadow:inset 0 0 0 1px #9aa3a9}.sw-Yellow{background:#f2cf3a}
 .tag{display:inline-block;background:var(--tag);color:var(--tag-ink);font-family:var(--f-mono);font-weight:600;padding:1px 7px;border-radius:2px;font-size:.85rem}
 .tag.r{background:var(--side-r);color:#fff}
 /* stage board */
@@ -785,3 +786,61 @@ td.wrap,th.wrap{white-space:normal}
 .amz-files summary{font-weight:600;cursor:pointer}
 .amz-frow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .amz-frow>div{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+/* rack map: type choice, zoom levels, joined inside faces, floor plan (owner 19 Dec 2026) */
+.tsel select{min-width:110px}
+.zoom{display:flex;gap:4px;align-items:center}.zoom .btn{min-width:40px;padding:6px 10px}
+.sidebtn{border:0;cursor:pointer}
+.sides.z1{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.sides.z1 .rack .bx{height:28px}.sides.z1 .rack .bx span:nth-child(2){display:none}
+.sides.z3{grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr))}
+.sides.z3 .rack{font-size:.8rem}.sides.z3 .rack .bx{height:64px}.sides.z3 .rack .bx .q{font-size:.95rem}
+.face{grid-column:1/-1;display:flex;flex-direction:column;gap:6px}
+.face-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 10px}
+.sides.z1 .face-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.sides.z3 .face-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))}
+.fp-h{font-family:var(--f-mono);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.side.flash{outline:3px solid var(--tag);outline-offset:4px;border-radius:2px}
+.sides.z0{display:block}
+.fp{display:flex;flex-direction:column;gap:16px}
+.fp-room,.fp-out{border:1px solid var(--line);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--card,#fff)}
+.fp-face{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fp-l{font-family:var(--f-mono);font-size:.7rem;color:var(--muted);min-width:44px}
+.fp-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:6px}
+.fp-rack{display:flex;flex-direction:column;gap:4px;align-items:stretch}.fp-rack .fp-l{text-align:center;min-width:0}
+.fp-t{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:64px;min-height:48px;border-radius:3px;border:1px solid transparent;cursor:pointer;font-family:var(--f-mono);font-size:.8rem;line-height:1.1}
+.fp-t small{font-size:.66rem}
+.fp-t.ok{background:var(--soft-ok);color:var(--ok)}.fp-t.low{background:var(--soft-warn);color:var(--warn)}.fp-t.out{background:var(--soft-bad);color:var(--bad)}
+.fp-t.dim{opacity:.45}
+.fp-t:hover,.fp-t:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.pa-make{border-style:dashed}
+.fp-face .fp-l{min-width:170px}
+
+/* Feedback and usage (v26) */
+.fb-form textarea{width:100%;font:inherit;padding:8px;border:1px solid #c8ced3;border-radius:8px;box-sizing:border-box}
+.fb-list{display:flex;flex-direction:column;gap:8px}
+.fb-item{border:1px solid #dde2e6;border-radius:8px;padding:8px 10px;min-width:0}
+.fb-top{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fb-top select{margin-left:auto}
+.fb-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+.fb-pill{margin-left:auto;font-size:12px;border:1px solid #9aa3a9;border-radius:10px;padding:1px 8px}
+.fb-rep{flex-wrap:nowrap}.fb-rep input{flex:1;min-width:0}
+.u-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.ub{display:flex;flex-direction:column;gap:4px}
+.ub-r{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px}
+.ub-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ub-b{height:10px;background:#eef1f3;border-radius:5px;overflow:hidden}.ub-b i{display:block;height:100%;background:#2b3a44}
+/* phones (owner 19 Dec 2026): tables show each row as a small card, so no list scrolls sideways (app.js cardTables) */
+@media (max-width:600px){
+  .tc-wrap{overflow-x:visible;border:none;background:none}
+  .tcards thead{display:none}
+  .tcards,.tcards tbody,.tcards tr{display:block;width:100%}
+  .tcards tr{border:1px solid var(--line);border-radius:4px;margin-bottom:8px;padding:6px 10px;background:var(--surface)}
+  .tcards td{display:block;border:none;padding:3px 0;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;text-align:right}
+  .tcards td::after{content:'';display:table;clear:both}
+  .tcards td[data-l]::before{content:attr(data-l);float:left;font-weight:600;color:var(--steel);text-align:left;margin-right:10px;max-width:45%}
+  .tcards td:not([data-l]){text-align:left}
+  .tcards td:empty{display:none}
+  .tcards tfoot,.tcards tfoot tr,.tcards tfoot td{display:block}
+  .rsheet-preview .rsheet{zoom:.55}
+}
+.wo-q{flex:1 1 180px;min-width:0;max-width:320px}
