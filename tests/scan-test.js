@@ -405,7 +405,7 @@ const STEPS = [
   expect('right PIN: scan station, name in the top bar', (await p2.textContent('#meChip')).includes('Test Stitcher'));
   expect('reads send the sign-in token, never a key', gets.length > 0 && gets.every((u) => /[?&]t=EMP-07\./.test(u) && !/key=/.test(u)));
   const vis = await p2.$$eval('#tabs a', (as) => as.filter((a) => !a.hidden).map((a) => a.getAttribute('href')).join(' '));
-  expect('worker tabs: ' + vis, vis === '#scan #pick #racks #refill #help');
+  expect('worker tabs: ' + vis, vis === '#scan #pick #racks #refill #help #feedback');
   expect('worker sees only IN and OUT (no Count, no Box recount, no other actions)', (await p2.$$eval('#acts [data-act]', (a) => a.map((b) => b.dataset.act).join())) === 'PUTAWAY,TAKEOUT');
   await p2.fill('#scanIn', 'CMD-BOXCOUNT'); await p2.press('#scanIn', 'Enter');
   expect('worker CMD-BOXCOUNT refused: box recount is for managers', (await p2.textContent('#fb')).includes('for managers'));
@@ -418,7 +418,7 @@ const STEPS = [
   const S2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
   expect('stays signed in for 30 days, PIN not kept on the phone', S2.auth.exp - Date.now() > 29 * 864e5 && !JSON.stringify(S2).includes('1234'));
   const bot = await p2.$$eval('#bnav > a', (as) => as.map((a) => a.getAttribute('href')).join(' '));
-  expect('phone: worker bottom bar ' + bot + ', the rest under More', bot === '#scan #pick #racks #help' && (await p2.$$eval('#bMoreP a', (as) => as.map((a) => a.getAttribute('href')).join(' '))) === '#refill');
+  expect('phone: worker bottom bar ' + bot + ', the rest under More', bot === '#scan #pick #racks #help' && (await p2.$$eval('#bMoreP a', (as) => as.map((a) => a.getAttribute('href')).join(' '))) === '#refill #feedback');
   await p2.click('#bMore'); await p2.click('#bSo');
   await p2.waitForSelector('#siId');
   expect('sign out: back to sign-in, employee number remembered', (await p2.inputValue('#siId')) === 'EMP-07' && await p2.isHidden('#tabs'));
@@ -749,7 +749,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 25\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 26\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -758,7 +758,7 @@ const STEPS = [
   expect('help: the latest app says so, no button', /latest app/.test(await p6.textContent('#hVer')) && !(await p6.$('#hUpd')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = null; });
   await p6.click('#hPrint');
-  expect('cheat sheet prints on A4 portrait with every section', /A4 portrait/.test(await p6.textContent('#page-size')) && (await p6.$$('#print-area .cheat section')).length === 8);
+  expect('cheat sheet prints on A4 portrait with every section', /A4 portrait/.test(await p6.textContent('#page-size')) && (await p6.$$('#print-area .cheat section')).length === 9);
   await p6.goto('file://' + path.join(__dirname, '..', 'index.html') + '#racks'); await p6.click('[data-b="AL-C5-R3"]');
   expect('rack map box says "holds 20"', /holds 20/.test(await p6.textContent('#boxInfo')));
   await p6.click('#boxInfo a[href^="#help"]'); await p6.waitForSelector('#hq');
@@ -1234,7 +1234,7 @@ const STEPS = [
     const fit = () => lp.evaluate(() => ({ doc: document.documentElement.scrollWidth, top: document.querySelector('header.top').offsetHeight,
       wide: [...document.querySelectorAll('#app *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 4 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && getComputedStyle(e).overflowX !== 'visible').map((e) => (e.id || e.className || e.tagName) + ' ' + e.clientWidth + '/' + e.scrollWidth) }));
     const bad = [];
-    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'production', 'stock', 'racks', 'refill', 'help', 'print', 'log', 'people', 'settings', 'amazon']) {
+    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'production', 'stock', 'racks', 'refill', 'help', 'feedback', 'print', 'log', 'usage', 'people', 'settings', 'amazon']) {
       await lp.evaluate((h) => { location.hash = h; }, pg); await lp.waitForTimeout(150);
       const m = await fit();
       if (m.doc > LW || m.wide.length || m.top > 70) bad.push(pg + ' (page ' + m.doc + ' px, top bar ' + m.top + ' px' + (m.wide.length ? ', ' + m.wide.join(', ') : '') + ')');
@@ -1258,6 +1258,86 @@ const STEPS = [
     expect(LW + ': More opens the other pages and Sign out', /Scan log[\s\S]*Settings[\s\S]*Sign out/.test(await lp.textContent('#tMoreP')));
     await lp.close();
   }
+
+  // ---- window and exhaust racks (owner 19 Dec 2026, phase 1): IN/OUT by size either way round, door or window, top only,
+  //      Returns boxes, rack map type + zoom, print choice, Check a box, Help, feedback, phone cards ----
+  const pw = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  pw.on('pageerror', (e) => errors.push(e.message));
+  await pw.route(/google|googleapis|gstatic/, (r) => r.abort());
+  const wst = JSON.parse(JSON.stringify(STATE)); wst.stock = {}; wst.shelf = {}; wst.batches = {}; wst.layout = 'v8';
+  await pw.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(wst));
+  await pw.goto('file://' + path.join(__dirname, '..', 'index.html') + '#scan'); await pw.waitForSelector('#scanIn');
+  const SW = () => pw.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+  const wscan = async (c) => { await pw.fill('#scanIn', c); await pw.press('#scanIn', 'Enter'); await pw.waitForTimeout(120); };
+  const wsize = async (v) => { await pw.fill('#paSize', v); await pw.waitForTimeout(120); return pw.$$eval('[data-pa-size]', (a) => a.map((x) => x.textContent.replace(/\s+/g, ' ').trim())); };
+  await wscan('CMD-PUTAWAY');
+  let hw = await wsize('120 90');
+  expect('windows: 120 90 finds the window 90x120 (small number first)', hw.length >= 1 && /90 × 120 · Window/.test(hw[0]));
+  await pw.click('[data-pa-size="90x120"]');
+  expect('windows: colours Black, Grey, Cream, White', (await pw.$$eval('.pa-col', (a) => a.map((x) => x.textContent.trim().split(' ')[0]))).join() === 'Black,Grey,Cream,White');
+  await pw.click('.pa-col >> nth=0');
+  expect('windows: the box is IR-C1-R3, the Black row', /IR-C1-R3/.test(await pw.textContent('.pa-loc')) && /Black row/i.test(await pw.textContent('.pa-hint')));
+  await pw.click('[data-pa-add="10"]'); await pw.waitForTimeout(200);
+  let sw = await SW();
+  expect('windows: IN +10 puts 10 in the box and in stock (no box size)', sw.stock['WN-90x120-BK'] === 10 && sw.shelf['IR-C1-R3|WN-90x120-BK'].qty === 10);
+  for (const q of ['18', '22']) { await wsize('90 120'); await pw.click('[data-pa-size="90x120"]'); await pw.click('.pa-col >> nth=0'); await pw.fill('#paTopQty', q); await pw.click('[data-pa-topother]'); await pw.waitForTimeout(200); }
+  sw = await SW();
+  expect('windows: boxes on top are kept one by one (18, 22), no full box size', sw.stock['WN-90x120-BK'] === 50 && JSON.stringify(sw.shelf['TOP|WN-90x120-BK'].parts) === '[18,22]');
+  hw = await wsize('80 190');
+  expect('windows: 80 190 is a door size and a window size: the app asks which', hw.some((x) => /190 × 80 · Door/.test(x)) && hw.some((x) => /80 × 190 · Window/.test(x)) && /Door or window/.test(await pw.textContent('#app')));
+  await pw.click('[data-pa-size="80x190"]'); await pw.click('.pa-col >> nth=1'); await pw.fill('#paTopQty', '7'); await pw.click('[data-pa-topother]'); await pw.waitForTimeout(200);
+  sw = await SW();
+  expect('windows: a size with no rack box is kept only on top (7 Grey 80x190)', sw.stock['WN-80x190-GR'] === 7 && sw.shelf['TOP|WN-80x190-GR'].qty === 7);
+  expect('windows: feet sizes: 3 4 finds 3x4 ft', (await wsize('3 4')).some((x) => /3 × 4 ft/.test(x)));
+  await wsize('20 20'); await pw.click('[data-pa-size="20x20"]');
+  expect('exhaust: 20x20 has Yellow, kept on top', /Yellow \(top\)/.test(await pw.textContent('#app')));
+  await pw.click('[data-pa-back]');
+  await wscan('OF-C1-R5');
+  expect('a Returns box label (R5) says it stays empty', /Returns box/.test(await pw.textContent('#fb')));
+  await wscan('CMD-TAKEOUT'); await wsize('90 120'); await pw.click('[data-pa-size="90x120"]'); await pw.click('.pa-col >> nth=0');
+  await pw.click('[data-pa-toppart="22"]'); await pw.waitForTimeout(200);
+  sw = await SW();
+  expect('windows: OUT of the whole box of 22 from the top', sw.stock['WN-90x120-BK'] === 28 && JSON.stringify(sw.shelf['TOP|WN-90x120-BK'].parts) === '[18]');
+  expect('windows: IN and OUT fit the phone', (await pw.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  await pw.evaluate(() => { location.hash = 'stock'; }); await pw.waitForSelector('#sType');
+  await pw.selectOption('#sType', 'Window'); await pw.waitForTimeout(200);
+  expect('Stock: Windows shows window nets as cards on the phone, no sideways scrolling', /Cream/.test(await pw.textContent('#app')) && !/185x80/.test(await pw.textContent('#app')) && (await pw.$('table.tcards')) && (await pw.evaluate(() => [...document.querySelectorAll('#app *')].every((e) => e.scrollWidth <= e.clientWidth + 4 || getComputedStyle(e).overflowX === 'visible'))));
+  await pw.evaluate(() => { location.hash = 'help'; }); await pw.waitForSelector('#hq');
+  await pw.fill('#hq', 'IR-C1-R3'); await pw.waitForTimeout(250);
+  expect('Help: a window box code answers from the live data', /90x120 Black/.test(await pw.textContent('#hOut')));
+  await pw.fill('#hq', 'returns'); await pw.waitForTimeout(250);
+  expect('Help: Returns has an answer', /Returns/.test(await pw.textContent('#hOut')));
+  await pw.evaluate(() => { location.hash = 'feedback'; }); await pw.waitForSelector('#fbText');
+  await pw.click('[data-k="Problem"]'); await pw.fill('#fbText', 'Size buttons too small'); await pw.click('#fbSend'); await pw.waitForTimeout(200);
+  sw = await SW();
+  expect('Feedback: sent from the phone and listed with status New', (sw.fbLocal || []).some((x) => x.kind === 'Problem' && x.text === 'Size buttons too small') && /Size buttons too small[\s\S]*/.test(await pw.textContent('.fb-list')));
+  await pw.selectOption('.fb-st', 'Planned'); await pw.waitForTimeout(150);
+  expect('Feedback: a manager sets the status', (await SW()).fbLocal[0].status === 'Planned');
+  await pw.close();
+
+  const pl = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  pl.on('pageerror', (e) => errors.push(e.message));
+  await pl.route(/google|googleapis|gstatic/, (r) => r.abort());
+  await pl.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(wst));
+  await pl.goto('file://' + path.join(__dirname, '..', 'index.html') + '#racks'); await pl.waitForSelector('#rType');
+  const rk = async () => pl.evaluate(() => ({ w: document.documentElement.scrollWidth, n: document.querySelectorAll('#app .bx').length }));
+  const nb = {};
+  for (const t of ['Door', 'Window', 'Exhaust', 'All']) { await pl.selectOption('#rType', t); await pl.waitForTimeout(250); nb[t] = await rk(); }
+  expect('Rack map: Doors 240 boxes, Windows and Exhaust their own, All = every box; nothing scrolls sideways', nb.Door.n === 240 && nb.Window.n > 400 && nb.Exhaust.n >= 180 && nb.All.n === nb.Door.n + nb.Window.n + nb.Exhaust.n && Object.values(nb).every((x) => x.w <= 1280));
+  await pl.selectOption('#rType', 'All'); await pl.click('[data-z="-1"]'); await pl.click('[data-z="-1"]'); await pl.waitForTimeout(200);
+  expect('Rack map: zoom out to the floor plan, one tile per side (8 door + 20 window + 6 inside)', (await pl.$$('.fp-t')).length === 34);
+  await pl.click('.fp-t[data-side="IR"]'); await pl.waitForTimeout(250);
+  expect('Rack map: a floor plan tile opens that side', /IR/.test(await pl.textContent('#app')) && (await pl.$$('.fp-t')).length === 0);
+  await pl.fill('#rq', '120 90'); await pl.waitForTimeout(250);
+  expect('Rack map: find 120 90 marks the window boxes', (await pl.$$('.bx.hl')).length >= 4);
+  await pl.evaluate(() => { location.hash = 'print'; }); await pl.waitForSelector('[data-pt]');
+  await pl.click('[data-pt="Win"]'); await pl.waitForTimeout(250);
+  const wsides = await pl.$$eval('#pSide option', (a) => a.map((o) => o.value || o.textContent));
+  expect('Setup labels: Windows and exhaust lists only window and inside sides', wsides[0] === 'OF' && wsides.includes('NL') && !wsides.includes('AR') && /All 26 sides/.test(wsides[wsides.length - 1]));
+  await pl.selectOption('#pSide', 'ER'); await pl.waitForTimeout(250);
+  expect('Setup labels: a window side gets its RETURNS labels and a TOP label', /RETURNS/.test(await pl.textContent('#cntL, #prevL')) || /RETURNS/.test(await pl.evaluate(() => document.getElementById('prevL').textContent + document.getElementById('cntL').textContent)));
+  expect('Setup labels page fits the laptop', (await pl.evaluate(() => document.documentElement.scrollWidth)) <= 1280);
+  await pl.close();
 
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 

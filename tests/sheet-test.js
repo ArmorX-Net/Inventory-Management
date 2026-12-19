@@ -41,7 +41,7 @@ const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (shee
 const ORDER_ID = '1testOrderSheetId0123456789abcdef', orderTabs = {};
 const orderSS = { getSheetByName: (n) => orderTabs[n] || null };
 const crypto = require('crypto');
-const props = {}, triggers = [];
+const props = {}, triggers = [], cache = {};
 const ctx = {
   SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: (id) => { if (id !== ORDER_ID) throw new Error('no access'); return orderSS; } },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
@@ -55,6 +55,7 @@ const ctx = {
     formatDate: (d, tz, f) => { const x = new Date(d.getTime() + 5.5 * 36e5).toISOString(); return f.replace('yyyy', x.slice(0, 4)).replace('MM', x.slice(5, 7)).replace('dd', x.slice(8, 10)).replace('HH', x.slice(11, 13)).replace('mm', x.slice(14, 16)).replace('ss', x.slice(17, 19)); },
   },
   ContentService: { createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+  CacheService: { getScriptCache: () => ({ get: (k) => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getProjectTriggers: () => triggers, newTrigger: (fn) => ({ timeBased: () => ({ everyDays: () => ({ atHour: () => ({ create: () => triggers.push({ getHandlerFunction: () => fn }) }) }) }) }) },
   Date, JSON, Math, Number, String, Object,
@@ -76,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 25 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 26 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -134,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 25', state().v === 25);
+expect('doGet says version 26', state().v === 26);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -379,7 +380,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 25 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 26 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -922,6 +923,45 @@ expect('reset can be repeated: back to zero again, new snapshot of the 2 rows', 
   r = call({ action: 'amazonFeedFailed', key, report: 'UNSHIPPED', why: 'throttled' });
   expect('v23: the PC reports a failure and the app shows it', r.ok && amzGet(MG).state.fail.why === 'throttled');
   call({ action: 'amzset', t: OW, mode: 'trial' });
+}
+
+// ---- version 26: window racks switch, feedback, usage ----
+{
+  const OW = login('EMP-00', '1234').token, MG = login('EMP-06', '1234').token, WKR = login('EMP-07', '5555').token;
+  const lvl = get(OW).me.level;
+  const resetWas = props.RESET_AT; delete props.RESET_AT; // the tests above reset with a fake clock
+  expect('v26: window racks start Off', get(MG).win === 'Off');
+  let r = call({ t: MG, events: [{ id: 'win-m1', type: 'BOXADD', net: 'WN-90x120-BK', loc: 'IR-C1-R3', qty: 5, t: new Date().toISOString() }] });
+  expect('v26: Off: a manager\'s window IN is refused, nothing changes', r.refused.length === 1 && /not open/.test(r.refused[0].why) && !get(MG).stock['WN-90x120-BK']);
+  expect('v26: only the owner switches window racks', !call({ action: 'winracks', t: MG, mode: 'Everyone' }).ok && (lvl !== 'Owner' || call({ action: 'winracks', t: OW, mode: 'Managers' }).ok));
+  if (lvl !== 'Owner') props.WIN_RACKS = 'Managers';
+  expect('v26: a bad mode is refused', lvl !== 'Owner' || !call({ action: 'winracks', t: OW, mode: 'Some' }).ok);
+  r = call({ t: MG, events: [{ id: 'win-m2', type: 'BOXADD', net: 'WN-90x120-BK', loc: 'IR-C1-R3', qty: 5, t: new Date().toISOString() }] });
+  const g = get(MG);
+  expect('v26: Managers: a manager puts 5 window nets in IR-C1-R3; stock and the box go up like doors', !r.refused.length && g.win === 'Managers' && g.stock['WN-90x120-BK'] === 5 && g.shelf.some((x) => x.box === 'IR-C1-R3' && x.net === 'WN-90x120-BK' && x.qty === 5));
+  r = call({ t: WKR, events: [{ id: 'win-w1', type: 'OUT', net: 'WN-90x120-BK', loc: 'IR-C1-R3', qty: 1, t: new Date().toISOString() }] });
+  expect('v26: Managers: a worker\'s window OUT is refused', r.refused.length === 1 && get(MG).stock['WN-90x120-BK'] === 5);
+  props.WIN_RACKS = 'Everyone';
+  r = call({ t: WKR, events: [{ id: 'win-w2', type: 'OUT', net: 'WN-90x120-BK', loc: 'IR-C1-R3', qty: 1, t: new Date().toISOString() }] });
+  expect('v26: Everyone: the worker\'s OUT goes through', !r.refused.length && get(MG).stock['WN-90x120-BK'] === 4);
+  r = call({ t: WKR, events: [{ id: 'win-w3', type: 'BOXADD', net: 'WN-30x30-YW', loc: 'TOP', qty: 18, parts: [18], t: new Date().toISOString() }] });
+  expect('v26: a box of 18 Yellow exhaust nets on top', !r.refused.length && get(MG).stock['WN-30x30-YW'] === 18);
+  const scans0 = sheets.Scans.data.length;
+  r = call({ t: WKR, station: 'Test', events: [{ id: 'fb1', type: 'FEEDBACK', kind: 'Idea', page: 'racks', text: 'Bigger size letters please', app: '26.1', t: new Date().toISOString() }, { id: 'fb1', type: 'FEEDBACK', kind: 'Idea', page: 'racks', text: 'Bigger size letters please' }, { id: 'fb2', type: 'FEEDBACK', text: '  ' }] });
+  expect('v26: a worker sends feedback: kept once, not in the scan log; empty text refused', r.ok && sheets.Feedback.data.filter((x) => x[0] === 'fb1').length === 1 && sheets.Scans.data.length === scans0 && r.refused.length === 1 && r.refused[0].id === 'fb2');
+  r = call({ t: WKR, events: [{ id: 'fb1', type: 'FEEDBACK', kind: 'Idea', page: 'racks', text: 'Bigger size letters please' }] });
+  expect('v26: the same feedback sent again later is still kept once', sheets.Feedback.data.filter((x) => x[0] === 'fb1').length === 1);
+  const fbW = JSON.parse(ctx.doGet({ parameter: { t: WKR, fb: '1' } }).text), fbM = JSON.parse(ctx.doGet({ parameter: { t: MG, fb: '1' } }).text);
+  expect('v26: the worker sees their own feedback, the manager sees all and how many are new', fbW.ok && !fbW.all && fbW.list.length === 1 && fbM.all && fbM.list[0].status === 'New' && get(MG).fbNew === 1 && !get(WKR).fbNew);
+  expect('v26: only a manager sets the status', !call({ action: 'fbstatus', t: WKR, id: 'fb1', status: 'Done' }).ok && call({ action: 'fbstatus', t: MG, id: 'fb1', status: 'Planned', reply: 'Next week' }).ok && sheets.Feedback.data.find((x) => x[0] === 'fb1')[8] === 'Planned' && get(MG).fbNew === 0);
+  expect('v26: a wrong status is refused', !call({ action: 'fbstatus', t: MG, id: 'fb1', status: 'Maybe' }).ok);
+  r = call({ t: WKR, events: [{ id: 'u1', type: 'USAGE', day: '2026-12-19', counts: { 'page:racks': 3, 'act:IN': 2 } }, { id: 'u1', type: 'USAGE', day: '2026-12-19', counts: { 'page:racks': 3 } }] });
+  call({ t: WKR, events: [{ id: 'u1', type: 'USAGE', day: '2026-12-19', counts: { 'page:racks': 3 } }, { id: 'u2', type: 'USAGE', day: '2026-12-19', counts: { 'page:racks': 1, 'no:Not enough on top': 1 } }] });
+  const ur = sheets['Usage daily'].data.filter((x) => x[1] === 'EMP-07' && x[3] === 'page:racks');
+  expect('v26: usage adds up per person per day, a resend counts once, not in the scan log', r.ok && ur.length === 1 && ur[0][4] === 4 && ur[0][0] === '2026-12-19' && sheets.Scans.data.length === scans0);
+  const uW = JSON.parse(ctx.doGet({ parameter: { t: WKR, usage: '30' } }).text), uM = JSON.parse(ctx.doGet({ parameter: { t: MG, usage: '30' } }).text), uA = JSON.parse(ctx.doGet({ parameter: { t: OW, usage: '400' } }).text);
+  if (resetWas) props.RESET_AT = resetWas;
+  expect('v26: only the owner or an admin reads usage', !uW.ok && !uM.ok && uA.ok && uA.list.some((x) => x.what === 'no:Not enough on top' && x.n === 1));
 }
 
 console.log(failed ? failed + ' FAILED' : 'All sheet tests passed.');

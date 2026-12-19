@@ -15,7 +15,7 @@ function check(name, ok, detail) {
 }
 
 // 1. Every script parses.
-for (const f of ['app.js', 'amazon.js', 'cam.js', 'data/doornets.js', 'data/help.js']) {
+for (const f of ['app.js', 'amazon.js', 'cam.js', 'data/doornets.js', 'data/windownets.js', 'data/help.js']) {
   try { execFileSync(process.execPath, ['--check', path.join(root, f)], { stdio: 'pipe' }); check(f + ' parses', true); }
   catch (e) { check(f + ' parses', false, String(e.stderr || e.message).split('\n').slice(0, 4).join(' ')); }
 }
@@ -109,6 +109,41 @@ Object.entries(rowsOf).forEach(([k, list]) => {
   check(k + ' colors run Black, Brown, Grey left to right', list.every((x, i) => i === 0 || x[1] > list[i - 1][1]), JSON.stringify(list));
 });
 
+// 2b. Window and exhaust racks (owner 19 Dec 2026, plan v3, data/windownets.js made by tools/make-windownets.py):
+//   outside E-N (windows), inside O, P, Q with F(ront) and B(ack) faces (exhaust); one size per column, row = colour
+//   (R3 Black, R4 Grey, R2 Cream, R1 White), R5 = Returns (kept empty, not a stock box); no box size; Yellow exhaust only on top.
+const ww = {};
+vm.runInNewContext(read('data/windownets.js'), { window: ww });
+const WN = ww.WINDOWNETS, WB = ww.WINDOW_BOXES, RET = ww.RETURN_BOXES, WS = ww.WINDOW_SIDES, WIN_ROW = { 3: 'Black', 4: 'Grey', 2: 'Cream', 1: 'White' };
+const wById = {}; WN.forEach((n) => { wById[n.id] = n; });
+const WCODE = /^([E-N][LR]|[OPQ][FB])-C([1-6])-R([1-5])$/;
+check('window net ids are unique and never clash with door ids', Object.keys(wById).length === WN.length && WN.every((n) => !byId[n.id] && /^WN-/.test(n.id)));
+check('780 window and exhaust boxes = 624 stock boxes + 156 Returns boxes', Object.keys(WB).length === 624 && RET.length === 156, Object.keys(WB).length + ' + ' + RET.length);
+check('window sides: inside OF PF QF QB PB OB, then ER to NL', JSON.stringify(WS.slice(0, 6)) === JSON.stringify(['OF', 'PF', 'QF', 'QB', 'PB', 'OB']) && WS.length === 26 && WS[6] === 'ER' && WS[25] === 'NL', JSON.stringify(WS));
+check('window box codes never clash with door boxes', Object.keys(WB).concat(RET).every((c) => !BOXES[c] && WCODE.test(c)));
+check('Returns boxes are all on R5 and hold nothing', RET.every((c) => /-R5$/.test(c) && !WB[c]));
+check('no sales numbers in the window data (perDay all 0)', WN.every((n) => !n.perDay));
+check('windows have no box size (cap 0)', WN.every((n) => n.cap === 0));
+check('window sizes show the small number first', WN.every((n) => { const p = n.size.replace(' ft', '').split('x').map(Number); return p[0] <= p[1]; }));
+check('window and exhaust colours: Black, Grey, Cream, White, Yellow', WN.every((n) => ['Black', 'Grey', 'Cream', 'White', 'Yellow'].includes(n.color) && ['Window', 'Exhaust'].includes(n.type)));
+Object.keys(WB).forEach((c) => {
+  const b = WB[c], m = WCODE.exec(c), n = wById[b.nets[0]];
+  check(c + ' holds one known window net', b.nets.length === 1 && !!n, JSON.stringify(b.nets));
+  if (n) { check(c + ' row ' + m[3] + ' is the ' + WIN_ROW[m[3]] + ' row', n.color === WIN_ROW[m[3]], n.color); check(c + ' is the pick box of ' + n.id, n.pick === c, n.pick); }
+});
+const colSize = {};
+WN.filter((n) => n.pick !== 'TOP').forEach((n) => { const k = n.pick.replace(/-R\d$/, ''); (colSize[k] = colSize[k] || new Set()).add(n.size); });
+check('every window column holds one size', Object.values(colSize).every((s) => s.size === 1));
+check('156 sizes on the window racks', Object.keys(colSize).length === 156, Object.keys(colSize).length);
+WN.filter((n) => n.pick === 'TOP').forEach((n) => check(n.id + ' is top only (no box)', !n.backups.length && (n.color === 'Yellow') && WS.includes(n.side), n.side));
+check('Yellow exhaust only on top', WN.filter((n) => n.color === 'Yellow').every((n) => n.pick === 'TOP'));
+const wRank = (s) => { const ft = / ft$/.test(s), p = s.replace(' ft', '').split('x').map(Number).map((x) => x * (ft ? 30 : 1)); return [p[0], p[1], ft ? 1 : 0]; };
+const wCmp = (a, b) => { const x = wRank(a), y = wRank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+const walk = []; WS.forEach((sd) => { for (let c = 1; c <= 6; c++) if (colSize[sd + '-C' + c]) walk.push([sd + '-C' + c, [...colSize[sd + '-C' + c]][0]]); });
+const inside = walk.filter((x) => /^[OPQ]/.test(x[0])), outside = walk.filter((x) => !/^[OPQ]/.test(x[0]));
+[inside, outside].forEach((list) => { for (let i = 1; i < list.length; i++) check(list[i][0] + ' size ' + list[i][1] + ' comes after ' + list[i - 1][1], wCmp(list[i][1], list[i - 1][1]) >= 0); });
+check('made-to-order window sizes are not on the racks', (ww.WINDOW_TOP_SIZES || []).every((z) => !WN.some((n) => n.size === z && n.pick !== 'TOP')));
+
 // 3. Secrets stay out of the repo.
 check('app.js has no access key filled in', /key:\s*''/.test(read('app.js').split('\n').find((l) => l.includes('var ARMORX_SHEET')) || ''));
 const gsKey = /ACCESS_KEY\s*=\s*['"]([^'"]*)['"]/.exec(read('google-sheet/Code.gs'));
@@ -122,7 +157,7 @@ const appV = (/var APP_V = '([^']+)'/.exec(read('app.js')) || [])[1];
 let fileV = null; try { fileV = JSON.parse(read('version.json')).v; } catch (e) {}
 check('version.json matches APP_V in app.js', !!appV && fileV === appV, 'app.js ' + appV + ', version.json ' + fileV);
 const tags = read('index.html').match(/(?:src|href)="(?!https?:)(?:styles\.css|app\.js|amazon\.js|cam\.js|data\/[a-z]+\.js)[^"]*"/g) || [];
-check('index.html loads app files with ?v=' + appV, tags.length === 6 && tags.every((t) => t.indexOf('?v=' + appV + '"') > 0), tags.join(' '));
+check('index.html loads app files with ?v=' + appV, tags.length === 7 && tags.every((t) => t.indexOf('?v=' + appV + '"') > 0), tags.join(' '));
 const gsV = Number((/var VERSION = (\d+)/.exec(read('google-sheet/Code.gs')) || [])[1]);
 check('app version starts with the Code.gs version', !!appV && Number(appV.split('.')[0]) === gsV, 'app ' + appV + ', Code.gs ' + gsV);
 

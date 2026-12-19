@@ -82,7 +82,12 @@
 //   changed: recut it, or make it again and keep the old net as a left-over), Sheet mistake or Replacement (the sent nets carry
 //   on as they are; the App status column tells the order team). A reason is always needed (cusfix). Who: managers, and the
 //   people a manager gives Fix rights to (WOFIXRIGHT, kept until taken away).
-var VERSION = 25;
+// Version 26 (19 Dec 2026, owner plan "Window racks in the app", phase 1): window and exhaust nets on racks E-N and inside O-Q.
+//   Their stock uses the same tabs as doors (Stock, In boxes, Counts, Scans: net id WN-..., box code e.g. IR-C1-R3).
+//   Window racks switch (Owner, Settings): Off (only the Owner), Managers or Everyone; window nets (WN-) are refused for the others.
+//   Feedback from the app (FEEDBACK events, any signed-in person; "Feedback" tab, a manager sets its status) and how the app is used
+//   (USAGE events: page opens, main actions and refusals per person per day, "Usage daily" tab; the Owner and admins read it).
+var VERSION = 26;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -119,7 +124,10 @@ var TABS = {
   'Amazon picked up': ['order-id', 'tracking-id', 'picked-up-date', 'sku', 'quantity-purchased', 'current-shipment-status'],
   'Amazon sent': ['Time', 'By', 'Order', 'Item', 'SKU', 'Qty', 'Work order', 'Ship', 'Trial', 'Request'],
   'Amazon hand over': ['Event ID', 'Time', 'By', 'Tracking', 'Order', 'Day', 'Trial', 'Shipped nets', 'Undone'],
-  'Amazon log': ['Time', 'By', 'What']
+  'Amazon log': ['Time', 'By', 'What'],
+  // version 26: feedback from the app and how it is used
+  Feedback: ['ID', 'Time', 'Badge', 'Level', 'Page', 'Kind', 'Text', 'App', 'Status', 'Updated', 'By', 'Reply'],
+  'Usage daily': ['Day', 'Badge', 'Level', 'What', 'Count', 'Updated']
 };
 // In boxes: how many nets are in each box (or TOP), one row per box + net. Put away adds, a manager's box change or an
 //   Excel upload sets it, picks take off, rack-in adds, box count Apply sets it. Stock (the total per net) already includes it.
@@ -177,7 +185,7 @@ function sheet_(name) {
 }
 var HDR_OK_ = {};
 // columns that hold net barcodes: kept as plain text, so a code such as 000002001 keeps its zeros (Google Sheets turns digits into a number) (version 22)
-var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11], 'Amazon waiting': [1, 2, 3, 4, 5, 6, 7, 8], 'Amazon unshipped': [1, 2, 3, 4, 5], 'Amazon picked up': [1, 2, 3, 4], 'Amazon sent': [3, 4, 7], 'Amazon hand over': [1, 4, 5, 8] };
+var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11], 'Amazon waiting': [1, 2, 3, 4, 5, 6, 7, 8], 'Amazon unshipped': [1, 2, 3, 4, 5], 'Amazon picked up': [1, 2, 3, 4], 'Amazon sent': [3, 4, 7], 'Amazon hand over': [1, 4, 5, 8], 'Usage daily': [1] };
 function txt_(sh, name, row, n) { (TEXT_COLS_[name] || []).forEach(function (c) { if (n > 0) sh.getRange(row, c, n, 1).setNumberFormat('@'); }); }
 function rows_(name) {
   var sh = sheet_(name), n = sh.getLastRow();
@@ -310,6 +318,8 @@ function doGet(e) {
   }
   if (p.custom) return json_(cusList_(me)); // custom size orders in the order sheet (version 17)
   if (p.amz) return json_(amzRead_(me)); // Amazon orders (version 23)
+  if (p.fb) return json_(fbRead_(me)); // feedback (version 26)
+  if (p.usage) return json_(usageRead_(me, Number(p.usage) || 30)); // how the app is used (version 26)
   if (p.prod) { // one month of production per person, per step, per day (managers): the monthly download
     if (!mgr) return json_({ ok: false, error: 'Only a manager can download production numbers.' });
     return json_({ ok: true, v: VERSION, month: String(p.prod), daily: prodDaily_(function (d) { return d.indexOf(String(p.prod)) === 0; }) });
@@ -345,7 +355,7 @@ function doGet(e) {
     today[r[6]] = (today[r[6]] || 0) + (Number(r[8]) || 0);
   });
   rows_('Pick lists').forEach(function (r) { if (r[1] && isDay(r[5]) && String(r[7]) !== 'undone' && String(r[10]) !== 'kept') today[r[1]] = (today[r[1]] || 0) + (Number(r[3]) || 0); }); // kept lists go out through OUT
-  return json_({ ok: true, v: VERSION, me: { id: me.id, name: me.name, level: me.level, exp: me.exp }, stock: stock, batches: batches, workers: workers, log: log, rates: rates, boxes: boxes, counts: counts, shelf: shelf, picks: picks, outToday: today, resetAt: resetAt_(), snaps: atLeast_(me.level, 'Admin') ? snapList_() : [], wo: woRead_(me), amz: amzBrief_(me), at: new Date().toISOString() });
+  return json_({ ok: true, v: VERSION, me: { id: me.id, name: me.name, level: me.level, exp: me.exp }, stock: stock, batches: batches, workers: workers, log: log, rates: rates, boxes: boxes, counts: counts, shelf: shelf, picks: picks, outToday: today, resetAt: resetAt_(), snaps: atLeast_(me.level, 'Admin') ? snapList_() : [], wo: woRead_(me), amz: amzBrief_(me), win: winMode_(), fbNew: mgr ? fbNew_() : 0, at: new Date().toISOString() });
 }
 function snapList_() { // newest first: id, time, by, rows
   var o = {}, order = [];
@@ -378,6 +388,8 @@ function doPost(e) {
     if (body.action === 'cuschange') { var cc = cusChange_(me, body); woFlush_(); return json_(cc); }
     if (body.action === 'cusfix') { var cf = cusFix_(me, body); woFlush_(); return json_(cf); }
     if (body.action === 'cusconfig') return json_(cusConfig_(me, body));
+    if (body.action === 'winracks') return json_(winSet_(me, body)); // version 26
+    if (body.action === 'fbstatus') return json_(fbStatus_(me, body)); // version 26
     if (/^amz/.test(String(body.action || ''))) { var am = amzAction_(me, body); woFlush_(); return json_(am); } // Amazon orders (version 23)
     var scans = rows_('Scans'), seen = {}, mine = {};
     scans.slice(-2000).forEach(function (r) { seen[r[0]] = true; });
@@ -388,6 +400,11 @@ function doPost(e) {
     (body.events || []).forEach(function (ev) {
       if (!ev || !ev.id) return;
       if (!seen[ev.id]) {
+        if (ev.type === 'FEEDBACK' || ev.type === 'USAGE') { // version 26: kept in their own tabs, never in Scans
+          var fw = ev.type === 'FEEDBACK' ? fbAdd_(ev, me) : usageAdd_(ev, me);
+          if (fw) refused.push({ id: ev.id, type: ev.type, why: fw });
+          seen[ev.id] = true; done.push(ev.id); return;
+        }
         var why = allowed_(me, ev, mine) || beforeReset_(ev, when, resetAt);
         if (!why && /^AMZ/.test(ev.type)) { // hand over at pickup (version 23)
           why = amzEvent_(ev, me, body.station || '');
@@ -412,6 +429,7 @@ function doPost(e) {
 // null = allowed, otherwise the reason it is refused
 function allowed_(me, ev, mine) {
   var need = NEEDS[ev.type];
+  if (/^WN-/.test(String(ev.net || '')) && !winCan_(me)) return 'Window racks are not open yet.';
   if (need && !atLeast_(me.level, need)) return 'Only a ' + need.toLowerCase() + ' can do ' + ev.type + '.';
   if (ev.type === 'UNDO' && !atLeast_(me.level, 'Manager') && ev.undoes && mine[ev.undoes] !== me.id) return 'You can undo only your own scans.';
   if (ev.type === 'UNDO' && ev.undoes) { var o = findRow_('Scans', ev.undoes); if (o && String(o.values[11]).indexOf(' · UNDONE') >= 0) return 'That scan was already undone.'; }
@@ -2134,4 +2152,65 @@ function cusFix_(me, body) {
   if (back.length) { woFlush_(); var W3 = woLoad_(); r.order = woOrderOut_(W3.o[W3.oidx[d.cw]]); r.order.nets = woNetsOut_(d.cw); }
   r.back = back; r.kept = kept; r.act = act;
   return r;
+}
+
+// ---------- version 26: window racks switch, feedback, usage ----------
+var WIN_MODES = ['Off', 'Managers', 'Everyone'];
+function winMode_() { var m = PropertiesService.getScriptProperties().getProperty('WIN_RACKS') || 'Off'; return WIN_MODES.indexOf(m) >= 0 ? m : 'Off'; }
+function winCan_(me) { var m = winMode_(); return me.level === 'Owner' || m === 'Everyone' || (m === 'Managers' && atLeast_(me.level, 'Manager')); }
+function winSet_(me, body) {
+  if (me.level !== 'Owner') return { ok: false, error: 'Only the owner can open the window racks.' };
+  var m = String(body.mode || '');
+  if (WIN_MODES.indexOf(m) < 0) return { ok: false, error: 'Window racks: Off, Managers or Everyone.' };
+  PropertiesService.getScriptProperties().setProperty('WIN_RACKS', m);
+  return { ok: true, win: m };
+}
+var FB_KINDS = ['Idea', 'Problem', 'Question', 'Other'], FB_STATES = ['New', 'Planned', 'Done', 'Not doing'];
+function fbAdd_(ev, me) {
+  var text = String(ev.text || '').trim().slice(0, 2000);
+  if (!text) return 'Type what you want to tell us.';
+  if (findRow_('Feedback', ev.id)) return null; // sent twice (offline phone): keep one
+  var kind = FB_KINDS.indexOf(ev.kind) >= 0 ? ev.kind : 'Other';
+  sheet_('Feedback').appendRow([ev.id, ev.t ? new Date(ev.t) : new Date(), me.id, me.level, String(ev.page || '').slice(0, 40), kind, text, String(ev.app || '').slice(0, 12), 'New', '', '', '']);
+  return null;
+}
+function fbRow_(r) { return { id: String(r[0]), t: iso_(r[1]), who: String(r[2]), page: String(r[4]), kind: String(r[5]), text: String(r[6]), app: String(r[7]), status: String(r[8] || 'New'), at: iso_(r[9]), by: String(r[10]), reply: String(r[11]) }; }
+function fbRead_(me) { // managers see everything, everyone else only what they sent
+  var mgr = atLeast_(me.level, 'Manager');
+  var list = rows_('Feedback').filter(function (r) { return r[0] && (mgr || String(r[2]) === me.id); }).map(fbRow_).reverse().slice(0, 500);
+  return { ok: true, v: VERSION, all: mgr, list: list };
+}
+function fbNew_() { return rows_('Feedback').filter(function (r) { return r[0] && String(r[8] || 'New') === 'New'; }).length; }
+function fbStatus_(me, body) {
+  if (!atLeast_(me.level, 'Manager')) return { ok: false, error: 'Only a manager can change feedback.' };
+  var f = findRow_('Feedback', body.id);
+  if (!f) return { ok: false, error: 'That feedback was not found.' };
+  if (FB_STATES.indexOf(body.status) < 0) return { ok: false, error: 'Status: New, Planned, Done or Not doing.' };
+  sheet_('Feedback').getRange(f.row, 9, 1, 4).setValues([[body.status, new Date(), me.id, String(body.reply == null ? f.values[11] : body.reply).slice(0, 500)]]);
+  return { ok: true };
+}
+// USAGE: { id, day: 'yyyy-MM-dd', counts: { 'page:stock': 3, 'act:IN': 5, 'no:Not enough': 1 } } from one phone; adds to that person's day
+function usageAdd_(ev, me) {
+  var cache = CacheService.getScriptCache(), ck = 'U' + ev.id;
+  if (cache.get(ck)) return null; // sent twice: count once
+  var day = /^\d{4}-\d{2}-\d{2}$/.test(String(ev.day || '')) ? String(ev.day) : day_(new Date()), c = ev.counts || {}, keys = Object.keys(c).slice(0, 200);
+  if (!keys.length) return null;
+  var sh = sheet_('Usage daily'), r = rows_('Usage daily'), at = {}, now = new Date(), add = [];
+  for (var i = r.length - 1; i >= 0 && i >= r.length - 5000; i--) { var k = (r[i][0] && typeof r[i][0].getTime === 'function' ? day_(r[i][0]) : String(r[i][0])) + '|' + r[i][1] + '|' + r[i][3]; if (at[k] == null) at[k] = i; }
+  keys.forEach(function (w) {
+    var n = Math.max(0, Math.min(10000, Math.round(Number(c[w]) || 0))), what = String(w).slice(0, 80); if (!n) return;
+    var k = day + '|' + me.id + '|' + what;
+    if (at[k] != null) { var row = at[k] + 2; sh.getRange(row, 5, 1, 2).setValues([[(Number(r[at[k]][4]) || 0) + n, now]]); r[at[k]][4] = (Number(r[at[k]][4]) || 0) + n; }
+    else add.push([day, me.id, me.level, what, n, now]);
+  });
+  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, 6).setValues(add);
+  cache.put(ck, '1', 21600);
+  return null;
+}
+function usageRead_(me, days) { // Owner and admins: the last days, one row per day + person + what
+  if (!atLeast_(me.level, 'Admin')) return { ok: false, error: 'Only the owner or an admin can see how the app is used.' };
+  var from = day_(new Date(Date.now() - Math.min(days, 92) * 86400000));
+  var list = rows_('Usage daily').map(function (r) { return { day: r[0] && typeof r[0].getTime === 'function' ? day_(r[0]) : String(r[0]).replace(/^'/, ''), who: String(r[1]), level: String(r[2]), what: String(r[3]), n: Number(r[4]) || 0 }; })
+    .filter(function (x) { return x.day >= from && x.what; });
+  return { ok: true, v: VERSION, from: from, list: list };
 }
