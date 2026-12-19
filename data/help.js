@@ -36,6 +36,12 @@ window.HELP_QA = [
     a: 'Extra window nets sit on top of the racks, <b>above the side of that size</b> (the app says e.g. "top above HR"). Boxes on top are counted one by one, e.g. 3 boxes (18, 20, 17) = 55. There is no full box size.<br><b>Yellow exhaust</b> nets and window sizes that have no rack box are kept <b>only on top</b>: IN and OUT show them as "top only".' },
   { w: 1, t: 'Window and exhaust racks', q: 'How do I put window nets in a box on day zero?', k: 'day zero first count opening window start count in',
     a: 'Scan station: tap <b>IN</b>, type the size, tap the colour. The app shows the box in big letters (e.g. <b>IR-C1-R3</b> · Black row). Put the nets in and tap how many. That number is the first count of the box and the stock.' },
+  { w: 1, t: 'Window and exhaust racks', q: 'Can window and exhaust nets go on the pick list?', k: 'pick list window exhaust mq sku paste inside outside walking order top made to order',
+    a: 'Yes. Paste the SKU (<b>MQ-120x90-BK</b>, FC- too) or the size and colour (<b>90x120 Black 2</b>, <b>3x4 ft White 1</b>) with the door lines. The list comes back in walking order: <b>Inside room</b> first (OF, PF, QF, round the Q end, QB, PB, OB), then <b>Outside racks</b> A to N, so two people can split it. It counts only the box (no backups); the <b>returns</b> box is shown when it has that colour. Short? The top above that side is used first. A size with no rack box says <b>From the top above HR</b>, or <b>Made to order</b> when nothing is on top. A net not counted yet shows 0 in the box: keep or remove the line. Custom MQW SKUs go through Custom size orders.' },
+  { w: 1, t: 'Work orders', q: 'How do I make a window or exhaust work order (WOMQW)?', k: 'window exhaust work order womqw make new cutting stitching packing velcro label',
+    a: 'Work orders → <b>+ New work order</b> → tap <b>Window and exhaust nets</b>. Add sizes (small number first, 90x120 or 3x4 ft) or paste a list (<b>90x120 Black 25</b>, <b>MQ-120x90-GR 16</b>). One order holds door nets <b>or</b> window nets, never both. Orders are numbered <b>WOMQW001</b>, <b>WOMQW002</b> … Each net has its own Small label: WINDOW NET (or EXHAUST NET), the velcro roll in bold, size and colour, barcode, date. Steps: <b>Cutting, Stitching, Packing</b> (Received, then Done), then Rack-in to its box (or the top above its side), or Ready for FBA, bulk or hold.' },
+  { w: 1, t: 'Work orders', q: 'A cancelled custom net is a stock size. Can it go into stock?', k: 'cancelled custom take out stock size put in stock in box left-over',
+    a: 'Yes. After <b>Take out</b> of a made net that is a stock size (e.g. 90x120 cm Black, a 3x4 ft window, a door size), the Orders list shows <b>Put it in stock</b>: the app opens <b>IN</b> on its box. Not a stock size? Keep it as a left-over.' },
   { w: 1, t: 'Rack map', q: 'How do I see only doors, windows or exhaust on the Rack map?', k: 'drop down doors windows exhaust all choose type filter rack map',
     a: 'At the top of the Rack map choose <b>Doors</b>, <b>Windows</b>, <b>Exhaust</b> or <b>All</b>. Stock, Dashboard, Refill list and labels have the same choice.' },
   { w: 1, t: 'Rack map', q: 'How do I zoom the Rack map?', k: 'zoom in out fit floor plan bigger smaller ctrl wheel laptop',
@@ -439,7 +445,7 @@ window.HELP_TIPS = {
     ['New stock', 'The total goes up. <b>Work order</b>: scan the net label instead.']] },
   PASTE: { h: 'New pick list (managers)', more: 'How do I make a pick list', lines: [
     ['What you paste', 'Today\'s orders: one line per item, the SKU (or size and colour) and how many.'],
-    ['What you get', 'The list in walking order, AR to DL, checked against the boxes on the racks.'],
+    ['What you get', 'The list in walking order, box by box, checked against the boxes on the racks.'],
     ['Then', 'Tap <b>Final</b>. Made a mistake? <b>Delete list</b> below, any time.']] },
   FINAL: { h: 'Final (managers)', more: 'What does Final on the pick list do', lines: [
     ['What it does', 'Saves the list with its number, ready to print.'],
@@ -449,6 +455,14 @@ window.HELP_TIPS = {
     ['Why', 'Pickers pick only from the boxes on the racks.'],
     ['Top first', 'Enough on top of the racks? The app uses it: pick from the box, then the top box.'],
     ['Still short', '<b>Keep</b>, <b>Cut</b> to what is in the box, or <b>Remove</b> the line.']] },
+  WOMQW: { h: 'Door or window order', more: 'How do I make a window or exhaust work order (WOMQW)?', lines: [
+    ['One type', 'An order holds door nets or window nets, never both.'],
+    ['Windows', 'WOMQW001 …: Cutting, Stitching, Packing.'],
+    ['Label', 'Velcro roll in bold, size, colour, barcode.']] },
+  WOINSTOCK: { h: 'Put it in stock', more: 'A cancelled custom net is a stock size. Can it go into stock?', lines: [
+    ['When', 'A made custom net taken out is a stock size.'],
+    ['Tap', 'Put it in stock: IN opens on its box.'],
+    ['Not made?', 'Tap No. Nothing changes.']] },
   SHORTPROD: { h: 'Send to production (managers)', more: 'How do I send a short size to production', lines: [
     ['What it does', 'Makes a work order for the rack boxes. The short nets are owed.'],
     ['What you tap', '25 (1 box), 50 (2 boxes), or type a number and Send.'],

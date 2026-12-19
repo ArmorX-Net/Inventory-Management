@@ -77,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 26 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 27 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -135,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 26', state().v === 26);
+expect('doGet says version 27', state().v === 27);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -380,7 +380,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'rt2', type: 'WORIGHT', badge: 'EMP-07', on: true, t: at(0) }]);
   expect('a worker cannot give label printing', r.refused.length === 1);
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 26 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 27 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -962,6 +962,52 @@ expect('reset can be repeated: back to zero again, new snapshot of the 2 rows', 
   const uW = JSON.parse(ctx.doGet({ parameter: { t: WKR, usage: '30' } }).text), uM = JSON.parse(ctx.doGet({ parameter: { t: MG, usage: '30' } }).text), uA = JSON.parse(ctx.doGet({ parameter: { t: OW, usage: '400' } }).text);
   if (resetWas) props.RESET_AT = resetWas;
   expect('v26: only the owner or an admin reads usage', !uW.ok && !uM.ok && uA.ok && uA.list.some((x) => x.what === 'no:Not enough on top' && x.n === 1));
+}
+
+// ---- version 27: window nets on pick lists, window work orders (WOMQW) ----
+{
+  const OW = login('EMP-00', '1234').token, MG = login('EMP-06', '1234').token, WKR = login('EMP-07', '5555').token;
+  const lvl = get(MG).me.level, resetWas = props.RESET_AT; delete props.RESET_AT;
+  const now = () => new Date().toISOString(), W1 = 'WN-90x120-BK';
+  props.WIN_RACKS = 'Off';
+  let r = call({ t: MG, events: [{ id: 'v27-pl0', type: 'PICKLIST', list: 'PL-W0', lines: [{ net: W1, qty: 1 }], t: now() }] });
+  expect('v27: window racks Off: a pick list with a window net is refused for a manager', lvl === 'Owner' || (r.refused.length === 1 && /not open/.test(r.refused[0].why)));
+  props.WIN_RACKS = 'Everyone';
+  const s0 = get(MG).stock[W1];
+  r = call({ t: MG, events: [{ id: 'v27-pl1', type: 'PICKLIST', list: 'PL-W1', lines: [{ net: W1, qty: 2 }, { net: 'WN-30x30-YW', qty: 3 }], t: now() }] });
+  let g = get(MG);
+  expect('v27: a pick list with window and top-only exhaust nets comes off stock', !r.refused.length && g.stock[W1] === s0 - 2 && g.stock['WN-30x30-YW'] === 15);
+  r = call({ action: 'wocreate', t: MG, req: 'v27-mix', orders: [{ lines: [{ net: W1, qty: 1 }, { net: 'DN-210x105-GR', qty: 1 }] }] });
+  expect('v27: door and window nets in one order are refused', !r.ok && /separate/.test(r.error));
+  r = call({ action: 'wocreate', t: MG, req: 'v27-bad', orders: [{ lines: [{ net: 'WN-90x120-XX', qty: 1 }] }] });
+  expect('v27: a wrong window net id is refused', !r.ok);
+  r = call({ action: 'wocreate', t: MG, req: 'v27-w1', orders: [{ lines: [{ net: W1, qty: 2 }, { net: 'WN-3x4FT-WH', qty: 1 }], purpose: 'Rack' }] });
+  const wo = r.ok && r.orders[0];
+  expect('v27: a window work order is WOMQW001 with 3 nets', r.ok && wo.id === 'WOMQW001' && wo.qty === 3 && sheets['WO nets'].data.some((x) => x[0] === 'WOMQW001-01/3' && x[3] === W1) && sheets['WO nets'].data.some((x) => x[0] === 'WOMQW001-03/3' && x[3] === 'WN-3x4FT-WH'));
+  const step = (id, code, act, extra) => call({ t: MG, events: [Object.assign({ id, type: 'WOSTEP', code, act, t: now() }, extra || {})] });
+  const row = (code) => sheets['WO nets'].data.find((x) => x[0] === code);
+  step('v27-s1', 'WOMQW001-01/3', 'RECV'); step('v27-s2', 'WOMQW001-01/3', 'DONE');
+  expect('v27: Cutting done: the window net waits for Stitching', row('WOMQW001-01/3')[4] === 1);
+  r = step('v27-s3', 'WOMQW001-01/3', 'BACK', { to: 0, reason: 'Cut wrong' });
+  expect('v27: back to Cutting works', !r.refused.length && row('WOMQW001-01/3')[4] === 0);
+  ['a', 'b'].forEach((k) => { step('v27-c' + k + '1', 'WOMQW001-01/3', 'RECV'); step('v27-c' + k + '2', 'WOMQW001-01/3', 'DONE'); });
+  expect('v27: Stitching done jumps to Packing (no Stitch sides or Final finishing)', row('WOMQW001-01/3')[4] === 4);
+  r = step('v27-s4', 'WOMQW001-01/3', 'BACK', { to: 2, reason: 'Other' });
+  expect('v27: a window net cannot go back to Stitch sides', r.refused.length === 1);
+  step('v27-p1', 'WOMQW001-01/3', 'RECV'); step('v27-p2', 'WOMQW001-01/3', 'DONE');
+  const before = get(MG).stock[W1];
+  r = step('v27-r1', 'WOMQW001-01/3', 'RACKIN', { loc: 'IR-C1-R3' });
+  g = get(MG);
+  expect('v27: Rack-in into the window box: stock and the box go up', !r.refused.length && g.stock[W1] === before + 1 && row('WOMQW001-01/3')[5] === 'racked');
+  r = call({ t: MG, events: [{ id: 'v27-sh', type: 'WOSHORT', net: 'WN-90x120-GR', netName: '90x120 Grey', qty: 25, owed: 3, t: now() }] });
+  expect('v27: a short window pick list line goes to production as WOMQW002, labels not printed', !r.refused.length && sheets['Work orders'].data.some((x) => x[0] === 'WOMQW002' && x[18] === 'wait' && x[19] === 3));
+  r = call({ action: 'wocreate', t: MG, req: 'v27-d1', orders: [{ lines: [{ net: 'DN-210x105-GR', qty: 1 }] }] });
+  expect('v27: door orders keep their own numbers', r.ok && /^WOMQD\d{3}$/.test(r.orders[0].id));
+  props.WIN_RACKS = 'Managers';
+  r = call({ action: 'wocreate', t: WKR, req: 'v27-wk', orders: [{ lines: [{ net: W1, qty: 1 }] }] });
+  expect('v27: window orders follow the window racks switch', !r.ok);
+  props.WIN_RACKS = 'Everyone';
+  if (resetWas) props.RESET_AT = resetWas;
 }
 
 console.log(failed ? failed + ' FAILED' : 'All sheet tests passed.');

@@ -207,6 +207,22 @@ tr.undone td{text-decoration:line-through;opacity:.6}
 .sign .sg-star{font-family:var(--f-display);font-size:13pt;font-weight:700;background:#f8c9a3;padding:3px 8px;align-self:flex-start}
 .signs-preview .sign .sg-side{font-size:40pt}.signs-preview .sign .sg-rng{font-size:22pt}.signs-preview .sign .sg-rng span{font-size:12pt}.signs-preview .sign .sg-star{font-size:10pt}
 @media print{#print-area .sign{width:186mm;height:78mm;box-sizing:border-box;margin:0 0 5mm;padding:5mm 8mm;gap:10mm;overflow:hidden}#print-area .sign:nth-child(3n){break-after:page;page-break-after:always;margin-bottom:0}#print-area .sign .sg-side{font-size:140pt;padding:2mm 6mm}#print-area .sign .sg-rng{font-size:66pt}#print-area .sign .sg-rng span{font-size:30pt}#print-area .sign .sg-star{font-size:20pt;white-space:nowrap}}
+/* window side signs (owner 19 Dec 2026): the row colours sit on their own full-width line under the side code and sizes */
+.sign.win{flex-wrap:wrap;align-content:center;justify-content:center;row-gap:8px}
+.sign .sg-rows{flex-basis:100%;text-align:center;font-family:var(--f-display);font-weight:700;font-size:12pt;border:2px solid #000;padding:2px 6px;white-space:nowrap}
+.signs-preview .sign .sg-rows{font-size:9pt}
+@media print{
+  #print-area .sign.win{row-gap:3mm;gap:3mm 8mm}
+  #print-area .sign.win .sg-side{font-size:120pt}
+  #print-area .sign.win .sg-rng{font-size:54pt;white-space:nowrap}
+  #print-area .sign.win .sg-rng span{font-size:26pt}
+  #print-area .sign .sg-rows{font-size:17pt;border:1mm solid #000;padding:.5mm 3mm}
+  #print-area .sign.big.win{row-gap:6mm}
+  #print-area .sign.big.win .sg-side{font-size:250pt}
+  #print-area .sign.big.win .sg-rng{font-size:84pt}
+  #print-area .sign.big.win .sg-rng span{font-size:38pt}
+  #print-area .sign.big .sg-rows{font-size:28pt;border-width:1.5mm}
+}
 /* PRINT RULE (owner, 10 Nov 2026): every printout is pure solid black on white. No colors, no grey: there is no color printer and grey prints dull. */
 @media print{
   #print-area,#print-area *{color:#000 !important;border-color:#000 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -276,7 +292,7 @@ details.pv[open]>summary{margin-bottom:8px}
   #print-area .sign.big{width:277mm;height:188mm;margin:0;padding:10mm 14mm;gap:14mm;justify-content:center;border-width:2mm;break-after:page;page-break-after:always}
   #print-area .sign.big:last-child{break-after:auto;page-break-after:auto}
   #print-area .sign.big .sg-side{font-size:330pt;padding:4mm 10mm}
-  #print-area .sign.big .sg-rng{font-size:100pt;white-space:nowrap}
+  #print-area .sign.big .sg-rng{font-size:92pt;white-space:nowrap}
   #print-area .sign.big .sg-rng span{font-size:44pt}
   #print-area .sign.big .sg-star{font-size:28pt}
 }
@@ -551,6 +567,15 @@ tr.odd td{background:var(--soft-warn)}
 .lbl-wo .wl-size{font-size:17pt}
 .lbl-wo .wl-col{font-size:12pt}
 .lbl-wo .wl-code{font-family:Calibri,Carlito,Arial,sans-serif;font-weight:700;font-size:8pt;display:flex;justify-content:center;gap:3mm;line-height:1.1;white-space:nowrap}
+/* WOMQW window/exhaust net label (window racks, phase 3): title + velcro roll in bold on top, kept 2.5 mm in from the sides */
+.lbl-wo.wow{gap:.35mm;padding:.6mm 1.2mm}
+.lbl-wo .ww-top{display:flex;justify-content:space-between;align-items:baseline;align-self:stretch;padding:0 2.5mm;font-family:Calibri,Carlito,Arial,sans-serif;font-weight:700;font-size:7.5pt;line-height:1;white-space:nowrap}
+.lbl-wo .ww-t{background:#000;color:#fff;padding:.2mm .8mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.lbl-wo .ww-vel{font-size:9pt}
+.lbl-wo.wow .wl-size{font-size:15pt}
+.lbl-wo.wow .wl-col{font-size:11pt}
+@media print{#print-area .lbl-wo .ww-t{background:#000 !important;color:#fff !important}}
+.sheet tr.pl-sec td{border-top:2px solid #000;padding-top:2mm;font-size:11pt}
 @media print{
   #print-area .lbl-wo{padding:.6mm 1mm}
   #print-area.lbl-L .lbl-wo .wl-net{flex-direction:row;align-items:baseline;justify-content:center;gap:6mm;white-space:nowrap}

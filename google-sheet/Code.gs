@@ -87,7 +87,11 @@
 //   Window racks switch (Owner, Settings): Off (only the Owner), Managers or Everyone; window nets (WN-) are refused for the others.
 //   Feedback from the app (FEEDBACK events, any signed-in person; "Feedback" tab, a manager sets its status) and how the app is used
 //   (USAGE events: page opens, main actions and refusals per person per day, "Usage daily" tab; the Owner and admins read it).
-var VERSION = 26;
+// Version 27 (19 Dec 2026, window racks phases 2 and 3): pick lists take window and exhaust nets (WN- lines; refused for people the
+//   Window racks switch leaves out). Window work orders WOMQW001 ... (their own numbers next to WOMQD): one order holds door nets or
+//   window/exhaust nets, never both; a window net goes Cutting, Stitching, Packing (as a custom window), then Rack-in (its box or the top
+//   above its side), Ready or Shipped like doors. A short pick list line of a window net can send it to production (WOSHORT).
+var VERSION = 27;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -430,6 +434,7 @@ function doPost(e) {
 function allowed_(me, ev, mine) {
   var need = NEEDS[ev.type];
   if (/^WN-/.test(String(ev.net || '')) && !winCan_(me)) return 'Window racks are not open yet.';
+  if (ev.lines && ev.lines.some && ev.lines.some(function (l) { return l && /^WN-/.test(String(l.net || '')); }) && !winCan_(me)) return 'Window racks are not open yet.'; // a pick list with window nets
   if (need && !atLeast_(me.level, need)) return 'Only a ' + need.toLowerCase() + ' can do ' + ev.type + '.';
   if (ev.type === 'UNDO' && !atLeast_(me.level, 'Manager') && ev.undoes && mine[ev.undoes] !== me.id) return 'You can undo only your own scans.';
   if (ev.type === 'UNDO' && ev.undoes) { var o = findRow_('Scans', ev.undoes); if (o && String(o.values[11]).indexOf(' · UNDONE') >= 0) return 'That scan was already undone.'; }
@@ -835,11 +840,14 @@ var WO_ = null;           // this request's copy of the work order tabs, written
 var WO_N = TABS['WO nets'].length, WO_O = TABS['Work orders'].length, WO_P = TABS.Production.length, WO_D = TABS['Production daily'].length;
 
 function pad_(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
-function woCode_(no) { return 'WOMQD' + pad_(no, 3); }
+function woCode_(no, win) { return (win ? 'WOMQW' : 'WOMQD') + pad_(no, 3); } // WOMQW: window and exhaust nets (version 27)
+var DOOR_NET_RE_ = /^DN-\d{3}x\d{2,3}-(BK|BR|GR)$/, WIN_NET_RE_ = /^WN-\d+(\.\d+)?x\d+(\.\d+)?(FT)?-(BK|GR|CR|WH|YW)$/;
+function isWinNet_(id) { return WIN_NET_RE_.test(String(id || '')); }
+function stockNet_(id) { id = String(id || ''); return DOOR_NET_RE_.test(id) || WIN_NET_RE_.test(id); } // a net the racks keep: door or window/exhaust
 function woNetCode_(order, k, qty) { return order + '-' + pad_(k, Math.max(2, String(qty).length)) + '/' + qty; }
 function woParse_(code) { // "WOMQD045-07/20-R2" -> { base: "WOMQD045-07/20", order: "WOMQD045", label: 2 }
   if (/^\d{6,}$/.test(String(code || '').trim())) return cusParse_(String(code).trim()); // a custom net: order number + net number (version 17)
-  var m = /^(WOMQD\d{3,})-(\d+)\/(\d+)(?:-R(\d+))?$/.exec(String(code || '').trim().toUpperCase());
+  var m = /^(WOMQ[DW]\d{3,})-(\d+)\/(\d+)(?:-R(\d+))?$/.exec(String(code || '').trim().toUpperCase());
   return m ? { base: m[1] + '-' + m[2] + '/' + m[3], order: m[1], label: m[4] ? Number(m[4]) : 1 } : null;
 }
 function day_(t) { return Utilities.formatDate(t, Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
@@ -916,8 +924,8 @@ function woSay_(r) { // where the net is, in plain words
   if (st === 'shipped') return 'already shipped (' + woDestWord_(r[18], r[19]) + ')';
   if (st === 'rejected') return 'rejected' + (r[17] ? ' (' + r[17] + ')' : '');
   if (st === 'closed') return 'completed by hand (order marked complete)';
-  if (st === 'recv') return 'already received at ' + WO_STEPS[s] + (who ? ' by ' + who : '');
-  return 'waiting for ' + (s === WO_RACK ? 'Rack-in' : WO_STEPS[s]) + (who && s ? ' (last step by ' + who + ')' : '');
+  if (st === 'recv') return 'already received at ' + stepName_(r[3], s) + (who ? ' by ' + who : '');
+  return 'waiting for ' + (s === WO_RACK ? 'Rack-in' : stepName_(r[3], s)) + (who && s ? ' (last step by ' + who + ')' : '');
 }
 function woDestWord_(d, ref) { d = String(d || ''); ref = String(ref || ''); return (d === 'Custom' ? 'shipping, order' : d === 'FBA' ? 'FBA' : d === 'Bulk' ? 'bulk buyer' : d === 'Hold' ? 'hold' : d === 'Top' ? 'top of the racks' : 'the rack') + (ref ? ' ' + ref : ''); }
 function woPurpose_(o) { var p = String(o[13] || ''); return p === 'Custom' || WO_PURPOSE.indexOf(p) >= 0 ? p : 'Rack'; } // old orders: the rack
@@ -998,7 +1006,7 @@ function woOne_(ev, t, i, who, act, extra) {
   } else if (act === 'BACK') {
     var to = Math.round(Number(ev.to));
     if (st !== 'wait' && st !== 'recv') return r[0] + ' is ' + woSay_(r) + '.';
-    if (cusWin_(r[3]) && (to === 2 || to === 3)) return 'A window net has only Cutting, Stitching and Packing.';
+    if (winStep_(r[3]) && (to === 2 || to === 3)) return 'A window net has only Cutting, Stitching and Packing.';
     if (!(to >= 0 && to < s) || s > WO_RACK) return 'A net can only go back to an earlier step.';
     if (!ev.reason) return 'Say why the net goes back.';
     caused = String(r[12 + to] || ''); for (var k = to; k < 5; k++) r[12 + k] = '';
@@ -1077,7 +1085,7 @@ function woApply_(ev, me, station) {
       var p = woParse_(code), j = p ? W.idx[p.base] : null; if (j == null) return;
       var r = W.r[j].slice(), before = r.slice(4);
       if (String(r[5]) === 'racked') return; // on the rack: that is stock now (undo the rack-in, or use OUT)
-      if (cusWin_(r[3]) && (to === 2 || to === 3)) return; // a custom window net has no Stitch sides or Final finishing
+      if (winStep_(r[3]) && (to === 2 || to === 3)) return; // a window net has no Stitch sides or Final finishing
       if (sto !== 'rejected') { for (var k = to; k < 5; k++) r[12 + k] = ''; r[4] = to; }
       r[5] = sto; r[10] = sto === 'recv' ? t : ''; r[6] = me.id; r[7] = t; r[17] = sto === 'rejected' ? ev.reason : r[17];
       woSet_(j, r);
@@ -1147,7 +1155,8 @@ function woClose_(ev, me, t, station) {
 // colour go into that order while its labels are not printed. ev.owed = nets the pick list is short of: Rack-in says "N owed, ship first".
 function woShort_(ev, me, t, station) {
   var W = woLoad_(), id = String(ev.net || ''), q = Math.round(Number(ev.qty)), owed = Math.max(0, Math.min(q, Math.round(Number(ev.owed) || 0)));
-  if (!/^DN-\d{3}x\d{2,3}-(BK|BR|GR)$/.test(id)) return 'Not a door net.';
+  if (!stockNet_(id)) return 'Not a door or window net.';
+  if (isWinNet_(id) && !winCan_(me)) return 'Window racks are not open yet.';
   if (!(q >= 1 && q <= WO_MAX)) return '1 to ' + WO_MAX + ' nets.';
   var hit = null;
   W.o.forEach(function (o, i) { if (o[0] && String(o[18]) === 'wait' && String(o[7]) !== 'done' && String(o[1]) === id && (Number(o[3]) || 0) + q <= WO_MAX) hit = i; });
@@ -1263,7 +1272,7 @@ function woDelete_(ev, me, t, station) {
   if (!keepHist) rewrite_('Production', keepP, WO_P);
   var restarted = false;
   if (cusGone.length) cusWrite_(cusGone); // the order can be sent to production again from the order sheet
-  if (ev.restart && !keepO.length) { PropertiesService.getScriptProperties().setProperty('WO_SEQ_MQD', '0'); restarted = true; }
+  if (ev.restart && !keepO.length) { PropertiesService.getScriptProperties().setProperty('WO_SEQ_MQD', '0'); PropertiesService.getScriptProperties().setProperty('WO_SEQ_MQW', '0'); restarted = true; }
   if (!ev.quiet) sheet_('Scans').appendRow([ev.id, t, 'WODEL', me.id, who, ids.length > 3 ? ids[0] + ' … ' + ids[ids.length - 1] : ids.join(', '), '', '', ids.length, '',
     '', 'Deleted ' + ids.length + ' work order(s), ' + nNets + ' nets' + (nRacked ? ', ' + nRacked + ' racked: ' + (ev.stockOff ? off + ' taken off stock' : 'stock kept') : '') + (keepHist ? ', step history kept' : '') + (restarted ? ', numbers start again at WOMQD001' : '') + ' · reason: ' + why, station, why]);
   return null;
@@ -1289,7 +1298,9 @@ function woCreate_(me, body) {
     if (ls.length > 100) return { ok: false, error: 'Order ' + (i + 1) + ': 1 to 100 sizes and colours in one order.' };
     for (var j = 0; j < ls.length; j++) {
       var q = Math.round(Number(ls[j].qty)), id = String(ls[j].net || ''), at = ls.length > 1 ? 'Line ' + (j + 1) : 'Line ' + (i + 1);
-      if (!/^DN-\d{3}x\d{2,3}-(BK|BR|GR)$/.test(id)) return { ok: false, error: at + ': not a door net.' };
+      if (!stockNet_(id)) return { ok: false, error: at + ': not a door or window net.' };
+      if (isWinNet_(id) && !winCan_(me)) return { ok: false, error: at + ': window racks are not open yet.' };
+      if (j && isWinNet_(id) !== isWinNet_(ls[0].net)) return { ok: false, error: 'Order ' + (i + 1) + ': door nets and window nets go in separate orders.' }; // different steps
       if (!(q >= 1 && q <= WO_MAX)) return { ok: false, error: at + ': 1 to ' + WO_MAX + ' nets.' };
       if (!merged[id]) { merged[id] = { net: id, qty: 0, netName: ls[j].netName || '' }; keys.push(id); }
       merged[id].qty += q; tot += q;
@@ -1305,16 +1316,16 @@ function woCreate_(me, body) {
   return { ok: true, v: VERSION, orders: out };
 }
 // the next order number (never used twice, also after orders were deleted, unless a manager restarts numbering)
-function woNextCode_() {
-  var W = woLoad_(), pr = PropertiesService.getScriptProperties(), no = Number(pr.getProperty('WO_SEQ_MQD')) || 0;
-  W.o.forEach(function (o) { var m = /^WOMQD(\d+)$/.exec(String(o[0])); if (m) no = Math.max(no, Number(m[1])); });
-  pr.setProperty('WO_SEQ_MQD', String(++no));
-  return woCode_(no);
+function woNextCode_(win) { // doors WOMQD001 ..., window and exhaust nets WOMQW001 ... (version 27), each its own numbers
+  var W = woLoad_(), pr = PropertiesService.getScriptProperties(), k = win ? 'WO_SEQ_MQW' : 'WO_SEQ_MQD', re = win ? /^WOMQW(\d+)$/ : /^WOMQD(\d+)$/, no = Number(pr.getProperty(k)) || 0;
+  W.o.forEach(function (o) { var m = re.exec(String(o[0])); if (m) no = Math.max(no, Number(m[1])); });
+  pr.setProperty(k, String(++no));
+  return woCode_(no, win);
 }
 // make one order: o = { lines: [{ net, qty, netName }], qty, purpose, ref, note, due }. x.wait: labels not printed yet (version 15),
 // x.owed: nets a pick list is short of. Returns the order row.
 function woNew_(o, t, me, req, x) {
-  var W = woLoad_(), q = o.qty, code = x.code || woNextCode_(), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
+  var W = woLoad_(), q = o.qty, code = x.code || woNextCode_(isWinNet_(o.lines[0] && o.lines[0].net)), due = o.due ? new Date(o.due) : '', one = o.lines.length === 1;
   var row = [code, one ? o.lines[0].net : 'MIX', one ? o.lines[0].netName : o.lines.length + ' sizes', q, t, workerName_(me.id), due && !isNaN(due.getTime()) ? due : '', 'open', '', 0, 0, o.note, req,
     o.purpose, o.ref, o.lines.map(function (l) { return l.net + ':' + l.qty; }).join(','), 0, 0, x.wait ? 'wait' : '', x.owed || 0, x.custom ? JSON.stringify(x.custom) : ''];
   W.oidx[code] = W.o.length; W.odirty[W.o.length] = 1; W.o.push(row);
@@ -1398,7 +1409,9 @@ var CUS_MAX_ORDERS = 100;     // customer orders sent at once (all in one CW ord
 var CUS_WIN = ['BLACK', 'GREY', 'CREAM', 'WHITE'], CUS_DOOR = ['BLACK', 'BROWN', 'GREY'];
 function cusNet_(id) { var m = /^CU-([DW])-([\d.]+)x([\d.]+)-([A-Z]+)-([A-Z]+)-([\d.]+)-([RC])$/.exec(String(id || '')); return m ? { door: m[1] === 'D', h: m[2], w: m[3], unit: m[4], col: m[5], vel: m[6], royal: m[7] === 'R' } : null; }
 function cusWin_(id) { var c = cusNet_(id); return !!(c && !c.door); }
-function cusNext_(id, s) { return cusWin_(id) && s === 1 ? 4 : s + 1; } // a window net: Cutting, Stitching, then Packing
+function stepName_(id, s) { return winStep_(id) && s === 1 ? 'Stitching' : WO_STEPS[s]; } // what people call the step
+function winStep_(id) { return cusWin_(id) || isWinNet_(id); } // a custom window or a stock window/exhaust net (WOMQW, version 27)
+function cusNext_(id, s) { return winStep_(id) && s === 1 ? 4 : s + 1; } // a window net: Cutting, Stitching, then Packing
 function cusOf_(o) { if (String(o[13]) !== 'Custom' || !o[20]) return null; try { return JSON.parse(o[20]); } catch (e) { return null; } }
 // version 18: one CW work order holds every customer order sent together: Custom column = { cw: 1, subs: [{ src, id, key, off, n0, rep, ship, rows, st }] }.
 // A net's code (WO nets column A) is its barcode: the order number's digits + its net number over that customer order.
