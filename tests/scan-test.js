@@ -762,7 +762,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 27\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 28\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -877,6 +877,13 @@ const STEPS = [
   if (process.env.SHOT_DIR) await p7.screenshot({ path: process.env.SHOT_DIR + '/dash.png' });
   await p7.evaluate(() => { location.hash = 'orders'; }); await p7.waitForSelector('.wo-wait');
   expect('Work orders: Labels to print shows the order with 7 owed', /230x140 Brown · 35 nets · 7 owed/.test((await p7.textContent('.wo-wait')).replace(/\s+/g, ' ')));
+  // label printing with a timeline (owner 19 Dec 2026, Code.gs v28): Today, 7 days, 1 month, 6 months; take back any time
+  await p7.click('.wo-rights summary'); await p7.selectOption('#woRP', 'EMP-07'); await p7.click('[data-wo-rgive="7"]');
+  { const s = await S7(), ev = s.log.find((e) => e.type === 'WORIGHT' && e.badge === 'EMP-07');
+    expect('label printing for 7 days: one tap, saved with the days, the list says until when', ev && ev.on === true && ev.days === 7 && /Test Stitcher[\s\S]*\(until /.test(await p7.textContent('.wo-rights'))); }
+  if (!(await p7.isVisible('[data-wo-rtake="EMP-07"]'))) await p7.click('.wo-rights summary');
+  await p7.click('[data-wo-rtake="EMP-07"]');
+  expect('take back: the person no longer has label printing', !/\(until /.test(await p7.textContent('.wo-rights')) && (await S7()).log.some((e) => e.type === 'WORIGHT' && e.badge === 'EMP-07' && e.on === false));
   await p7.click('[data-wo-lbl="' + wo7[0].id + '"]'); await p7.waitForSelector('#print-area .lbl-wo', { state: 'attached' });
   await p7.waitForTimeout(600); // let the print step and its save finish before the test edits the saved data (no size question to wait on now)
   wo7 = await woOf7();
