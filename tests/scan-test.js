@@ -1239,7 +1239,7 @@ const STEPS = [
   await phone.close(); srv.close();
 
   // ---- laptops (owner 6 Dec 2026): managers on a small laptop never scroll sideways or hunt for the main button ----
-  for (const [LW, LH] of [[1280, 720], [1366, 768]]) {
+  for (const [LW, LH] of [[1280, 720], [1366, 768], [1920, 1080]]) {
     const lp = await browser.newPage({ viewport: { width: LW, height: LH } });
     lp.on('pageerror', (e) => errors.push(e.message));
     await lp.route(/google|googleapis|gstatic/, (r) => r.abort());
@@ -1268,7 +1268,7 @@ const STEPS = [
     expect(LW + 'x' + LH + ': every manager page fits the screen: no sideways scrolling, top bar in one row' + (bad.length ? ': ' + bad.join('; ') : ''), !bad.length);
     await lp.evaluate(() => { location.hash = 'orders'; }); await lp.waitForTimeout(300);
     await lp.waitForSelector('.wo-tw');
-    const ord = await lp.evaluate((W) => ({ list: Math.round(document.querySelector('.wo-tw').getBoundingClientRect().top), act: [...document.querySelectorAll('[data-wo-print]')].every((b) => b.getBoundingClientRect().right <= W) }), LW);
+    const ord = await lp.evaluate((W) => ({ list: Math.round(document.querySelector('.wo-tw').getBoundingClientRect().top), act: [...document.querySelectorAll('[data-wo-print]')].every((b) => b.getBoundingClientRect().right <= W * 0.6) }), LW); // owner 20 Dec 2026: Open and Print labels right after the order number, never far right
     expect(LW + ': Work orders opens on the Orders list (on the first screen) and every Print labels button is on screen', (await lp.isVisible('.wo-tw')) && ord.list < LH && ord.act && (await lp.$$('[data-wo-print]')).length === 3);
     await lp.click('.wo-idl[data-wo-open="WOMQD001"]'); await lp.waitForTimeout(700);
     const det = await lp.evaluate(() => { const b = document.getElementById('woPrAll').getBoundingClientRect(), t = document.querySelector('header.top').offsetHeight; return { top: b.top, bottom: b.bottom, t }; });
