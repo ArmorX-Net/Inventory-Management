@@ -368,7 +368,7 @@ const STEPS = [
   S = await st();
   expect('owner reset: every net 0, boxes, counts and put aways cleared, log kept with a RESET line', Object.keys(S.stock).length === 0 && !Object.keys(S.boxes).length && !Object.keys(S.shelf).length && !Object.keys(S.counts).length && S.log[0].type === 'RESET' && S.log.length > 5);
 
-  for (const tab of ['dashboard', 'orders', 'production', 'pick', 'batches', 'stock', 'racks', 'refill', 'print', 'log', 'people', 'settings']) {
+  for (const tab of ['dashboard', 'orders', 'production', 'pick', 'stock', 'racks', 'refill', 'print', 'log', 'people', 'settings']) {
     await page.evaluate((t) => { location.hash = t; }, tab);
     await page.waitForTimeout(150);
   }
@@ -1468,6 +1468,44 @@ const STEPS = [
   await pn.evaluate(() => { location.hash = 'scan'; }); await pn.waitForSelector('#scanIn'); await pn.click('[data-act="PUTAWAY"]'); await pn.waitForTimeout(100);
   expect('New look off again: back to the old screens', !(await nlOn()) && !(await pn.$('.nl-steps')) && (await pn.isVisible('#camBtn')));
   await pn.close();
+
+  // ---- New look batch D + Dashboard relook (owner 20 Dec 2026); old batches (WO-0001) gone from every screen ----
+  const pd = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  pd.on('pageerror', (e) => errors.push(e.message));
+  await pd.route(/google|googleapis|gstatic/, (r) => r.abort());
+  const dst = JSON.parse(JSON.stringify(STATE)); dst.stock = { 'DN-185x80-BK': 3, 'DN-190x80-GR': 2 }; dst.settings.newLook = { 'EMP-06': true };
+  dst.shelf = { 'AR-C1-R1|DN-185x80-BK': { box: 'AR-C1-R1', net: 'DN-185x80-BK', qty: 3 } };
+  await pd.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(dst));
+  await pd.goto('file://' + path.join(__dirname, '..', 'index.html') + '#batches'); await pd.waitForTimeout(300);
+  const DS = () => pd.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+  expect('Old batches page is gone: #batches opens another page', !/Batches &|Create a production batch/.test(await pd.textContent('#app')));
+  await pd.evaluate(() => { location.hash = 'pick'; }); await pd.waitForSelector('#pIn');
+  await pd.fill('#pIn', '185x80 Black 3\n190x80 Grey 2'); await pd.click('#pGo'); await pd.waitForTimeout(150);
+  if (await pd.$('[data-pbulk="keep"]')) await pd.click('[data-pbulk="keep"]');
+  await pd.click('#pFin'); await pd.waitForTimeout(100); await pd.click('#pKeep'); await pd.waitForTimeout(200);
+  await pd.evaluate(() => { location.hash = 'dashboard'; }); await pd.waitForSelector('.nl-end');
+  const ddtx = await pd.textContent('#app');
+  expect('New look Dashboard: 4 numbers, "Before the day ends" lists the open pick list, the rest folded', (await pd.$$('.nl-kpis .kpi')).length === 4 && /1\s*open pick list/.test(await pd.textContent('.nl-end')) && !(await pd.$eval('.nl-more', (d) => d.open)));
+  expect('Dashboard: no old batch labels board (WO-0001)', !/Older batch labels|WO-0001/.test(ddtx));
+  await pd.evaluate(() => { location.hash = 'scan'; }); await pd.waitForSelector('.nl-jobs');
+  expect('New look worker home: "Your jobs" shows 5 nets to pick', /5\s*nets to pick/.test(await pd.textContent('.nl-jobs')));
+  await pd.click('[data-job="pick"]'); await pd.waitForSelector('.nl-next');
+  expect('Picker view: next box in walking order, AR-C1-R1, pick 3', (await pd.textContent('.nl-nbox')) === 'AR-C1-R1' && /pick 3/.test(await pd.textContent('.nl-nnet')));
+  await pd.click('[data-pa-skip]'); await pd.waitForTimeout(100);
+  expect('Picker view: Skip shows the other net', /190 × 80 Grey/.test(await pd.textContent('.nl-nnet')));
+  await pd.click('[data-pa-skip]'); await pd.waitForTimeout(100); // all skipped: starts again at the first
+  await pd.click('[data-pa-picked]'); await pd.waitForTimeout(150);
+  expect('New look check card: shows only because the OUT empties the box (check is off for this person)', /will be empty/.test(await pd.textContent('#adjust')) && !!(await pd.$('[data-cfm="1"]')));
+  await pd.click('[data-cfm="1"]'); await pd.waitForTimeout(150);
+  let dpk = Object.values((await DS()).picks)[0];
+  expect('Picker view: Picked 3 = an OUT of 3 from AR-C1-R1, list ticked, stock and box down', dpk.lines['DN-185x80-BK'].picked === 3 && (await DS()).stock['DN-185x80-BK'] === 0 && (await DS()).shelf['AR-C1-R1|DN-185x80-BK'].qty === 0);
+  expect('Picker view: then the next net', /190 × 80 Grey/.test(await pd.textContent('.nl-nnet')));
+  await pd.click('[data-pa-picked]'); await pd.waitForTimeout(150);
+  dpk = Object.values((await DS()).picks)[0];
+  expect('New look: a normal OUT saves at once, no check card', dpk.lines['DN-190x80-GR'].picked === 2 && !(await pd.$('[data-cfm]')) && !(await pd.$('.nl-next')));
+  await pd.click('[data-act="TAKEOUT"]'); await pd.waitForTimeout(100);
+  expect('Your jobs: nothing left to pick', /Nothing waiting/.test(await pd.textContent('.nl-jobs')));
+  await pd.close();
 
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 
