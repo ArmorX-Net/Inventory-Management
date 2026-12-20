@@ -910,3 +910,65 @@ td.wrap,th.wrap{white-space:normal}
 .amz-p-stock,.amz-p-feet{background:var(--soft-ok);border-color:var(--ok)}
 .amz-pad{padding:8px 10px;border-radius:8px;margin:6px 0}
 @media (prefers-reduced-motion:reduce){.amz-job,.amz-bar i{transition:none}.amz-job:hover{transform:none}}
+/* New look (owner 20 Dec 2026): each person switches it on in Help. Same data, Amazon-style steps, fewer taps. */
+.nl-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;text-align:left;gap:6px 12px}
+.nl-card .small{flex:1 1 100%}
+.nl-tg{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:40px;font-size:1.05rem}
+.nl-tg input{position:absolute;opacity:0;width:1px;height:1px}
+.nl-tg .tg{flex:none;width:46px;height:26px;border-radius:13px;background:#9aa8b2;position:relative;transition:background .15s}
+.nl-tg .tg::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.nl-tg input:checked+.tg{background:var(--ok)}
+.nl-tg input:checked+.tg::after{transform:translateX(20px)}
+.nl-tg input:focus-visible+.tg{outline:2px solid var(--tag);outline-offset:2px}
+.nl-steps{list-style:none;margin:4px 0 10px;padding:0;display:flex;gap:6px;flex-wrap:wrap}
+.nl-steps li{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;font-size:.9rem;color:var(--muted)}
+.nl-steps li.now{color:inherit;font-weight:700}
+.nl-num{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--steel);font-weight:800;font-size:.9rem}
+.nl-steps li.now .nl-num{background:var(--tag);border-color:var(--tag);color:var(--tag-ink)}
+.nl-steps li.done .nl-num{background:var(--ok);border-color:var(--ok);color:#fff}
+.nl-lab{min-width:0;line-height:1.15}
+.nl-pa{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.nl-pa .nl-steps{flex:1;margin:0;color:#cfd6db}
+.nl-pa .nl-steps li{color:#9fb0ba}
+.nl-pa .nl-steps li.now{color:#fff}
+.nl-pa-io{flex:none;font-family:var(--f-display);font-weight:700;font-size:1.4rem;color:var(--tag)}
+.nl-cam{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid #4a5a64;background:#26323a;font-size:1.2rem;cursor:pointer}
+body.nl .station.pa-on #camBtn,body.nl .station.pa-on .chk-w,body.nl .station.pa-on .sb-hint{display:none}
+@media (pointer:coarse){body.nl .station.pa-on #scanIn{display:none}}
+body.nl .station.pa-on .feedback{font-size:.9rem;padding:6px 10px}
+.nl-recent button{border-color:var(--tag)}
+body.nl #app .card h3 a,body.nl #app .card h3 a:visited{color:inherit;text-decoration:none}
+body.nl #app .card h3 a::after{content:" \203A";color:var(--accent-text)}
+body.nl #app a.btn{text-decoration:none}
+.nl-lows{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:4px}
+.nl-low{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer;min-height:44px}
+.nl-low:last-child{border-bottom:none}
+.nl-low input{width:22px;height:22px;flex:none}
+.nl-lowsp{width:22px;flex:none}
+.nl-low b{flex:1 1 auto;min-width:0}
+.nl-low code{font-size:.85rem;white-space:nowrap}
+.nl-lowq{min-width:2ch;text-align:right;font-weight:700}
+.nl-lowgo{margin-top:8px;align-items:center}
+.nl-bulk{border:2px solid var(--tag);border-radius:8px;padding:8px 10px;margin:8px 0}
+.pls-more summary{cursor:pointer;color:var(--accent-text);font-size:.9rem;margin:4px 0}
+.wo-delm{margin:6px 0}
+.wo-delm summary{cursor:pointer;color:var(--muted);font-size:.9rem;display:inline-block;padding:4px 0}
+.nl-ladder{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:8px 0}
+.nl-ladder span{display:flex;flex-direction:column;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:.8rem;color:var(--muted);background:var(--surface)}
+.nl-ladder span b{font-size:1.15rem;color:var(--ink)}
+.nl-ladder span.on{border-color:var(--warn);background:var(--soft-warn);color:var(--ink)}
+.nl-ladder i{font-style:normal;color:var(--steel)}
+.sheet-old{border-left-color:var(--bad)}
+.toast{cursor:pointer}
+@media (max-width:600px){
+  body.nl .wo-steps tr.wo-st-0{display:none}
+  .nl-low .small.muted{display:none}
+  .nl-low{gap:6px;padding:6px 8px}
+  .nl-pa .nl-steps li{font-size:.82rem;gap:4px}
+  .nl-pa .nl-num{width:26px;height:26px}
+  body.nl .tcards tr{padding:4px 10px}
+  body.nl .tcards td{padding:1px 0}
+  body.nl .tcards tr:not(.tc-open) td[data-l="Amazon SKUs"]{display:none}
+  body.nl .tcards td[data-l="Step"]{text-align:left;font-weight:700}
+  body.nl .tcards td[data-l="Step"]::before{content:none}
+}

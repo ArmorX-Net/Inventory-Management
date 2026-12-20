@@ -65,9 +65,19 @@ window.HELP_QA = [
   { w: 1, t: 'Printing', q: 'How do I print window labels and signs?', k: 'print labels window exhaust doors everything side signs shelf labels returns top',
     a: 'Setup labels: at the top choose <b>Doors</b>, <b>Windows and exhaust</b> or <b>Everything</b>. Side signs, the rack layout sheet and shelf labels follow that choice. Window shelf labels include the <b>RETURNS</b> labels for R5 and one <b>TOP</b> label per side for the boxes on top.' },
 
+  // ---- new look (owner 20 Dec 2026) ----
+  { t: 'Scan station', q: 'What is the New look? How do I turn it on or off?', k: 'new look old look switch try screens steps design change back',
+    a: 'Open <b>Help</b> and tap the <b>New look</b> switch. It changes only your screens, on this phone: IN and OUT in 3 steps (size, colour, how many) with your last sizes as buttons, one choice for all short pick list lines, tick low nets on the Dashboard and make one work order, shorter lists on a phone. Your scans and numbers stay the same. Tap the switch again to go back. Then tell us on <b>Feedback</b>: <b>Old look or new look?</b>' },
+  { t: 'IN and OUT', q: 'What are the size buttons on IN and OUT? (new look)', k: 'last sizes recent size buttons quick same size new look',
+    a: 'With the <b>New look</b> on, IN and OUT show <b>Your last sizes</b>: the last 6 sizes you put in or took out on this phone. Tap one instead of typing it, then tap the colour.' },
+  { t: 'Work orders', q: 'How do I make one work order for all low nets? (new look)', k: 'low out make many nets one order tick dashboard needs attention new look',
+    a: 'With the <b>New look</b> on, the Dashboard lists <b>Needs attention</b> one line per net. Tick the nets (or <b>Tick all</b>) and tap <b>Make 1 work order</b>. The New work order form opens with every ticked net filled in. Check it and make the order as usual.' },
+  { t: 'Work orders', q: 'Pick list: can I choose once for all short lines? (new look)', k: 'short lines all keep cut remove send production pick list new look',
+    a: 'With the <b>New look</b> on, a pick list with short lines shows <b>For all short lines</b>: Keep all, Cut all to the box, Remove all, and for managers <b>Send all to production</b> (25 each). Tap <b>Change this line</b> under a net to choose something else for that one.' },
+
   // ---- feedback ----
   { t: 'Scan station', q: 'How do I tell you an idea or a problem?', k: 'feedback idea problem suggestion complaint tell send message improve',
-    a: 'Open <b>Feedback</b> (under <b>More</b> on a phone). Tap Idea, Problem, Question or Other, choose the page, type a few words and tap <b>Send</b>. It is saved on your phone first and sent when you are online. You see what you sent and its status: New, Planned, Done or Not doing.' },
+    a: 'Open <b>Feedback</b> (under <b>More</b> on a phone). Tap Idea, Problem, Question or Other, choose the page, type a few words and tap <b>Send</b>. It is saved on your phone first and sent when you are online. You see what you sent and its status: New, Planned, Done or Not doing. At the top, <b>Old look or new look?</b> tells us which screens are easier for you.' },
   { t: 'Stock and dashboard', q: 'Where do I see feedback and how the app is used? (managers)', k: 'feedback status planned done usage how used pages actions refused owner',
     a: 'Managers: <b>Feedback</b> shows everyone\'s feedback. Change the status and add a reply. The Owner and admins: <b>How it is used</b> shows pages opened, main actions and refused scans per day and per person.' },
 
@@ -448,6 +458,10 @@ window.HELP_TIPS = {
     ['Off', 'Only you see window nets, to try first.'],
     ['Managers', 'Managers and you.'],
     ['Everyone', 'The whole team: IN, OUT, Stock, Rack map, labels.']] },
+  NEWLOOK: { h: 'New look', more: 'What is the New look? How do I turn it on or off?', lines: [
+    ['What', 'IN and OUT in 3 steps, fewer taps, shorter lists.'],
+    ['Safe', 'Only your screens change. Scans and numbers stay the same.'],
+    ['Back', 'Tap the switch again. Tell us on Feedback.']] },
   FEEDBACK: { h: 'Feedback', more: 'How do I tell you an idea or a problem?', lines: [
     ['What', 'An idea, a problem or a question about the app.'],
     ['Send', 'Saved on this phone first, sent when online.'],
