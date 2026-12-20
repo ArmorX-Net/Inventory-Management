@@ -972,3 +972,36 @@ body.nl #app a.btn{text-decoration:none}
   body.nl .tcards td[data-l="Step"]{text-align:left;font-weight:700}
   body.nl .tcards td[data-l="Step"]::before{content:none}
 }
+/* New look, batch D (owner 20 Dec 2026): manager dashboard summary, worker jobs, picker view */
+body.nl .cfm-tg{display:none}
+.grid.kpis.nl-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.nl-end{display:flex;flex-direction:column;gap:0}
+.nl-endr,.nl-job{display:flex;align-items:center;gap:10px;padding:9px 4px;border-top:1px solid var(--line);color:inherit;text-decoration:none;min-height:48px}
+.nl-endr:first-of-type{border-top:none}
+.nl-endr b,.nl-job b{flex:none;min-width:2.4ch;text-align:right;font-family:var(--f-display);font-size:1.6rem;line-height:1}
+.nl-endr span,.nl-job span{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.nl-endr small,.nl-job small{color:var(--muted);font-size:.8rem;overflow-wrap:anywhere}
+.nl-endr i,.nl-job i{font-style:normal;color:var(--accent-text);font-size:1.3rem}
+.nl-endok{color:var(--ok);font-weight:700;padding:6px 0}
+.nl-more .card{border:none;padding:0;margin:8px 0;box-shadow:none;background:none}
+.nl-more h3{margin-top:10px}
+.nl-jobs{margin-top:10px;border:1px solid #4a5a64;border-radius:8px;padding:6px 10px;color:#e4e9ec}
+.nl-jh{font-family:var(--f-display);font-weight:700;font-size:1.15rem;color:var(--tag)}
+.nl-job{width:100%;background:none;border:none;border-top:1px solid #3a4850;text-align:left;cursor:pointer;color:#e4e9ec;font:inherit}
+.nl-job small{color:#9fb0ba}.nl-job i{color:var(--tag)}
+.nl-jnone,.nl-jme{color:#cfd6db;padding:4px 0}
+.nl-next{border:2px solid var(--tag);border-radius:10px;padding:10px 12px;margin:8px 0;color:#fff}
+.nl-nh{display:flex;justify-content:space-between;font-weight:700;color:var(--tag)}
+.nl-nh span{color:#cfd6db;font-weight:400}
+.nl-nbox{font-family:var(--f-display);font-weight:800;font-size:2.6rem;line-height:1.05;letter-spacing:.02em}
+.nl-nnet{font-size:1.1rem;margin-bottom:8px}
+.nl-nb{display:flex;gap:8px}
+.nl-nb .nl-picked{flex:2;background:var(--tag);color:var(--tag-ink);border-color:var(--tag);font-weight:800}
+.nl-nb .ghost{flex:1}
+.nl-nhint{color:#cfd6db;margin-top:6px}
+.nl-nall summary{cursor:pointer;color:#cfd6db;margin:6px 0}
+@media (max-width:600px){
+  .grid.kpis.nl-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nl-nbox{font-size:2.2rem}
+}
+.nl-lowmore summary{cursor:pointer;color:var(--accent-text);margin:6px 0}
