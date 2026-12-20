@@ -1400,6 +1400,75 @@ const STEPS = [
   expect('Rack-in adds the window net to stock and to its box', slw.stock['WN-90x120-BK'] === 1 && slw.shelf['IR-C1-R3|WN-90x120-BK'].qty === 1 && slw.wo.orders.WOMQW001.nets[1].st === 'racked');
   await pl.close();
 
+  // ---- New look (owner 20 Dec 2026): one switch per person in Help; same data, Amazon-style steps, fewer taps ----
+  const pn = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  pn.on('pageerror', (e) => errors.push(e.message));
+  await pn.route(/google|googleapis|gstatic/, (r) => r.abort());
+  const nst = JSON.parse(JSON.stringify(STATE)); nst.batches = {}; nst.stock = { 'DN-185x80-BK': 1, 'DN-185x85-BR': 0, 'DN-190x80-GR': 2 };
+  await pn.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('armorx-inv-v1', s); sessionStorage.setItem('seeded', '1'); } window.print = () => {}; }, JSON.stringify(nst));
+  await pn.goto('file://' + path.join(__dirname, '..', 'index.html') + '#help'); await pn.waitForSelector('#nlTg');
+  const NS = () => pn.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
+  const nlOn = () => pn.evaluate(() => document.body.classList.contains('nl'));
+  expect('New look: off at first, the switch sits in Help', !(await nlOn()) && !(await pn.isChecked('#nlTg')));
+  await pn.click('.nl-tg'); await pn.waitForTimeout(150);
+  expect('New look: one tap turns it on for this person', (await nlOn()) && (await NS()).settings.newLook['EMP-06'] === true);
+  await pn.evaluate(() => { location.hash = 'scan'; }); await pn.waitForSelector('#scanIn');
+  await pn.click('[data-act="PUTAWAY"]'); await pn.waitForSelector('.nl-steps');
+  const nowStep = () => pn.textContent('.nl-steps li.now .nl-lab');
+  expect('New look IN: step 1 Size; the camera button and Check a box step aside', (await nowStep()) === 'Size' && !(await pn.isVisible('#camBtn')) && !(await pn.isVisible('.chk-w')) && (await pn.isVisible('.nl-cam')));
+  await pn.fill('#paSize', '185 90'); await pn.waitForTimeout(120); await pn.click('[data-pa-size="185x90"]');
+  expect('New look IN: step 2 Colour, step 1 ticked', (await nowStep()) === 'Colour' && (await pn.textContent('.nl-steps li.done .nl-num')) === '✓');
+  await pn.click('[data-pa-net="DN-185x90-BK"]');
+  expect('New look IN: step 3 How many, with the box in big letters', (await nowStep()) === 'How many' && /AR-C4-R3/.test(await pn.textContent('.pa-loc')));
+  await pn.click('[data-pa-add="2"]'); await pn.waitForTimeout(150);
+  expect('New look IN saves the same as the old look: stock and the box go up by 2', (await NS()).stock['DN-185x90-BK'] === 2 && (await NS()).shelf['AR-C4-R3|DN-185x90-BK'].qty === 2);
+  if (await pn.$('[data-pa-back]')) await pn.click('[data-pa-back]'); await pn.waitForSelector('.nl-recent');
+  expect('New look IN: "Your last sizes" offers 185 x 90', !!(await pn.$('.nl-recent [data-pa-size="185x90"]')));
+  await pn.click('[data-act="PUTAWAY"]'); await pn.waitForTimeout(100);
+  await pn.evaluate(() => { location.hash = 'pick'; }); await pn.waitForSelector('#pIn');
+  await pn.fill('#pIn', '185x80 Black 3\n185x85 Brown 2\n190x80 Grey 4'); await pn.click('#pGo'); await pn.waitForSelector('.nl-bulk');
+  expect('New look pick list: one choice for all 3 short lines, each line folded', (await pn.$$('[data-pbulk]')).length >= 3 && (await pn.$$('.pls-more')).length === 3);
+  await pn.click('[data-pbulk="drop"]'); await pn.waitForTimeout(100);
+  expect('New look pick list: Remove all marks every short line Removed', (await pn.$$eval('.pls .pill', (a) => a.map((x) => x.textContent))).every((t) => t === 'Removed'));
+  await pn.click('[data-pbulk="keep"]'); await pn.click('#pFin'); await pn.waitForTimeout(100);
+  expect('New look pick list: after Keep all, Final asks Yes / No straight away', !!(await pn.$('#pYes')));
+  await pn.click('#pNo');
+  await pn.evaluate(() => { location.hash = 'dashboard'; }); await pn.waitForSelector('.nl-low');
+  expect('New look Dashboard: Needs attention is one line per net, no Make 20 button per net', (await pn.$$('.nl-low')).length >= 3 && !(await pn.$('[data-make]')));
+  const lowIds = await pn.$$eval('[data-lowtick]', (a) => a.slice(0, 2).map((x) => x.dataset.lowtick));
+  for (const id of lowIds) await pn.check('[data-lowtick="' + id + '"]');
+  const lowBtn = /Make 1 work order: (\d+) nets \(2 kinds\)/.exec(await pn.textContent('#lowMake')), lowQ = lowBtn ? +lowBtn[1] : -1;
+  expect('New look Dashboard: the button counts the ticked nets (' + lowQ + ')', lowIds.length === 2 && lowQ >= 40);
+  await pn.click('#lowMake'); await pn.waitForSelector('#woMakeB');
+  const wtxt = await pn.textContent('#app'), lsz = lowIds.map((id) => id.split('-')[1]);
+  expect('New look Dashboard: Make 1 work order fills the New work order with both nets', wtxt.includes(lsz[0]) && wtxt.includes(lsz[1]) && (await pn.evaluate(() => location.hash)) === '#orders');
+  await pn.click('#woMakeB'); await pn.waitForTimeout(500); if (await pn.$('[data-pdf="print"]')) { await pn.click('[data-pdf="print"]'); await pn.waitForTimeout(200); }
+  const nwo = Object.values((await NS()).wo.orders);
+  expect('New look: it is ONE work order with both nets', nwo.length === 1 && Object.keys(nwo[0].nets).length === lowQ);
+  await pn.evaluate(() => { location.hash = 'dashboard'; }); await pn.waitForTimeout(150); await pn.evaluate(() => { location.hash = 'orders'; }); await pn.waitForSelector('.wo-tw');
+  expect('New look Work orders: Delete ticked and Clear all sit under "Delete orders"', !!(await pn.$('.wo-delm summary')) && !(await pn.isVisible('#woDelAll')));
+  await pn.click('.wo-idl'); await pn.waitForTimeout(300);
+  expect('New look: an opened order shows its step ladder', new RegExp(lowQ + '\\s*Cutting').test(await pn.textContent('.nl-ladder')));
+  await pn.evaluate(() => { location.hash = 'feedback'; }); await pn.waitForSelector('#fbLook');
+  await pn.click('#fbLookS');
+  expect('Feedback: Old or new asks for a choice first', /Tap Old look or New look/.test(await pn.textContent('#fbLookM')));
+  await pn.click('[data-lk="New"]'); await pn.fill('#fbLookT', 'quicker'); await pn.click('#fbLookS'); await pn.waitForTimeout(100);
+  const fbl = (await NS()).fbLocal.slice(-1)[0];
+  expect('Feedback: "Old look or new look?" is saved as feedback on the page look', fbl.page === 'look' && fbl.text === 'New look (using the new look): quicker');
+  expect('How it is used: the look is counted', ((await NS()).use.c['look:new'] || 0) >= 1);
+  await pn.evaluate(() => { location.hash = 'stock'; }); await pn.waitForTimeout(200); await pn.evaluate(() => window.scrollTo(0, 1500)); await pn.waitForTimeout(100);
+  await pn.evaluate(() => { location.hash = 'racks'; }); await pn.waitForTimeout(200);
+  expect('Every look: a new page opens at the top', (await pn.evaluate(() => window.scrollY)) === 0);
+  for (const [LW, LH] of [[1280, 720], [390, 844]]) {
+    await pn.setViewportSize({ width: LW, height: LH }); const wide = [];
+    for (const pg of ['dashboard', 'scan', 'pick', 'orders', 'stock', 'help', 'feedback', 'usage']) { await pn.evaluate((h) => { location.hash = h; }, pg); await pn.waitForTimeout(120); if ((await pn.evaluate(() => document.documentElement.scrollWidth)) > LW) wide.push(pg); }
+    expect(LW + ' px: new look pages never scroll sideways' + (wide.length ? ': ' + wide.join(', ') : ''), !wide.length);
+  }
+  await pn.evaluate(() => { location.hash = 'help'; }); await pn.waitForSelector('#nlTg'); await pn.click('.nl-tg'); await pn.waitForTimeout(100);
+  await pn.evaluate(() => { location.hash = 'scan'; }); await pn.waitForSelector('#scanIn'); await pn.click('[data-act="PUTAWAY"]'); await pn.waitForTimeout(100);
+  expect('New look off again: back to the old screens', !(await nlOn()) && !(await pn.$('.nl-steps')) && (await pn.isVisible('#camBtn')));
+  await pn.close();
+
   if (errors.length) { failed++; console.log('FAIL  page errors: ' + errors.join(' | ')); }
 
   await browser.close();

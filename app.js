@@ -229,7 +229,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   var toastT;
   function toast(msg) {
     var el = document.querySelector('.toast');
-    if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.onclick = function () { el.hidden = true; }; document.body.appendChild(el); }
     el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { el.hidden = true; }, 3200);
   }
   var actx;
@@ -535,6 +535,10 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       t.querySelectorAll('tbody tr').forEach(function (tr) { if (tr.dataset.tc) return; tr.dataset.tc = '1'; var i = 0; Array.prototype.forEach.call(tr.children, function (td) { var l = hd[i] || ''; if (l && td.colSpan === 1 && !td.hasAttribute('data-l')) td.setAttribute('data-l', l); i += td.colSpan || 1; }); });
     });
   }
+  app.addEventListener('click', function (e) { // new look on a phone: a card row shows its Amazon SKUs when tapped
+    if (!document.body.classList.contains('nl') || e.target.closest('button,a,input,select,label,textarea')) return;
+    var tr = e.target.closest('table.tcards tr'); if (tr && tr.querySelector('td[data-l="Amazon SKUs"]')) tr.classList.toggle('tc-open');
+  });
   if (window.MutationObserver) { var tcT = 0; new MutationObserver(function () { clearTimeout(tcT); tcT = setTimeout(cardTables, 30); }).observe(app, { childList: true, subtree: true }); }
 
   // opening count on the dashboard: put aways are already in the totals above; box counts still wait for Apply
@@ -569,6 +573,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var st = status(n);
       return '<tr><td><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) + '</td><td><code>' + esc(n.pick) + '</code></td><td>' + onHand(n.id) + '</td><td><span class="pill ' + (st === 'out' ? 'p-bad">Out' : 'p-warn">Low') + '</span></td><td>' + (canOrders() && !isWin(n) ? '<button class="btn" data-make="' + n.id + '" data-qty="' + need + '">Make ' + need + '</button>' : '') + '</td></tr>';
     }).join('');
+    var nlLow = newLook() ? lowsNew(lows) : ''; // new look: one line per net, tick several and make ONE work order
     var perWorker = {}, today = woDaysAgo(0); // work order steps done today, per person (from the sheet)
     (woState().daily || []).forEach(function (r) { if (r.day !== today || !r.done) return; var p = perWorker[r.who] = perWorker[r.who] || { name: r.name || wname(r.who), steps: {}, n: 0 }; p.steps[r.step] = (p.steps[r.step] || 0) + r.done; p.n += r.done; });
     var wRows = Object.keys(perWorker).sort(function (a, b) { return perWorker[b].n - perWorker[a].n; }).map(function (id) { var p = perWorker[id]; return '<tr><td>' + esc(p.name) + '</td><td class="muted small">' + esc(Object.keys(p.steps).map(function (k) { return p.steps[k] + ' ' + k; }).join(', ')) + '</td><td>' + p.n + '</td></tr>'; }).join('') || '<tr><td colspan="3" class="muted">No work order steps done yet today.</td></tr>';
@@ -579,7 +584,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       kpi(open.length + ' · ' + inProd, 'Work orders · nets in production', open.some(woLate) ? 'warn' : '') + kpi(inToday, 'In today (rack-in + returns)', '') + kpi(outToday, 'Out today (orders + FBA)', '') + '</div>' +
       countCard() +
       woBoard() + woApartCard() + (Object.values(S.batches).some(function (b) { return b.stage < 6; }) ? '<div class="card"><h3>Older batch labels</h3><div class="tablewrap" style="border:none"><div class="board">' + cols + '</div></div></div>' : '') +
-      '<div class="grid2"><div class="card"><h3>Needs attention</h3><div class="tablewrap"><table><thead><tr><th>Net</th><th>Rack</th><th>On hand</th><th></th><th></th></tr></thead><tbody>' + (lowRows || '<tr><td colspan="5" class="muted">Everything is above its refill level.</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="grid2"><div class="card"><h3>Needs attention</h3>' + (nlLow || '<div class="tablewrap"><table><thead><tr><th>Net</th><th>Rack</th><th>On hand</th><th></th><th></th></tr></thead><tbody>' + (lowRows || '<tr><td colspan="5" class="muted">Everything is above its refill level.</td></tr>') + '</tbody></table></div>') + '</div>' +
       '<div class="card"><h3><a href="#production">Work order steps done today</a></h3><div class="tablewrap"><table><thead><tr><th>Name</th><th>Steps</th><th>Nets</th></tr></thead><tbody>' + wRows + '</tbody></table></div>' +
       '<h3>Last scans</h3><div class="tablewrap"><table><tbody>' + S.log.slice(0, 8).map(logRow).join('') + '</tbody></table></div></div></div>');
     app.querySelectorAll('[data-make]').forEach(function (b) { b.onclick = function () { // owner 2 Dec 2026: a new work order for that net (was the old batch page)
@@ -587,9 +592,32 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       afterRoute = { k: 'orders', f: function () { var sz = document.getElementById('woSize'), c = document.getElementById('woCol'), qq = document.getElementById('woQty'); if (!sz) return; sz.value = n.size; c.value = n.color; qq.value = q; qq.focus(); if (qq.scrollIntoView) qq.scrollIntoView({ block: 'center' }); } };
       if (isWin(n) !== (woView.type === 'Window')) woView.lines = []; woView.type = isWin(n) ? 'Window' : 'Door'; // window nets get a window order
       woView.tab = 'new'; woView.keep = true; location.hash = '#orders'; }; });
+    lowsWire();
     var dn = document.getElementById('dNewWo'); if (dn) dn.onclick = function () { woView.tab = 'new'; woView.keep = true; }; // opens the New work order form
     typeWire('dType', 'dashType', viewDashboard);
     app.querySelectorAll('[data-wo]').forEach(function (d) { d.onclick = function () { showBatch(d.dataset.wo); }; });
+  }
+  function lowNeed(n) { return Math.max(20, Math.ceil((n.cap - onHand(n.id)) / 20) * 20); }
+  function lowsNew(lows) {
+    if (!lows.length) return '<div class="small muted">Everything is above its refill level.</div>';
+    var mk = canOrders();
+    return '<div class="nl-lows">' + lows.map(function (n) { var st = status(n);
+      return '<label class="nl-low">' + (mk && !isWin(n) ? '<input type="checkbox" data-lowtick="' + n.id + '">' : '<span class="nl-lowsp"></span>') + '<span class="sw sw-' + n.color + '"></span><b>' + esc(netLabel(n)) + '</b><code>' + esc(n.pick) + '</code><span class="nl-lowq">' + onHand(n.id) + '</span><span class="pill ' + (st === 'out' ? 'p-bad">Out' : 'p-warn">Low') + '</span>' + (mk && !isWin(n) ? '<span class="small muted">make ' + lowNeed(n) + '</span>' : '') + '</label>';
+    }).join('') + '</div>' + (mk ? '<div class="row nl-lowgo"><button type="button" class="btn primary" id="lowMake" disabled>Tick the nets to make</button><button type="button" class="linkbtn" id="lowAll">Tick all</button></div><div class="small" id="lowMsg"></div>' : '');
+  }
+  function lowsWire() {
+    var go = document.getElementById('lowMake'); if (!go) return;
+    var boxes = app.querySelectorAll('[data-lowtick]');
+    function ticked() { return Array.prototype.filter.call(boxes, function (b) { return b.checked; }).map(function (b) { return BY_ID[b.dataset.lowtick]; }); }
+    function paintGo() { var t = ticked(), q = t.reduce(function (a, n) { return a + lowNeed(n); }, 0); go.disabled = !t.length; go.textContent = t.length ? 'Make 1 work order: ' + q + ' nets (' + t.length + ' kind' + (t.length > 1 ? 's' : '') + ')' : 'Tick the nets to make'; }
+    boxes.forEach(function (b) { b.onchange = paintGo; });
+    document.getElementById('lowAll').onclick = function () { var all = Array.prototype.every.call(boxes, function (b) { return b.checked; }); boxes.forEach(function (b) { b.checked = !all; }); paintGo(); };
+    go.onclick = function () {
+      var t = ticked(), w = t.filter(isWin);
+      if (w.length && w.length < t.length) { document.getElementById('lowMsg').textContent = 'Door nets and window nets go in separate work orders. Tick only doors or only windows.'; return; }
+      woView.type = w.length ? 'Window' : 'Door'; woView.lines = t.map(function (n) { return { net: n, qty: lowNeed(n) }; });
+      woView.tab = 'new'; woView.keep = true; location.hash = '#orders';
+    };
   }
   function pickCard() { // today's pick lists for the manager: the open ones, how far each is, and who said picking is done
     var lists = shownPicks(); if (!lists.length) return '';
@@ -685,7 +713,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       '<div id="adjust"></div><div id="qbar"></div><div id="undoBar"></div>' +
       '<div class="cfm-tg"><label><input type="checkbox" id="cfmTg"' + (checkOn() ? ' checked' : '') + '><span class="tg"></span><span>Check before saving</span></label>' + tipBtn('CHECK') + '</div>' +
       '<div class="small sb-hint">' + (TOUCH ? 'Tap <b>IN</b> or <b>OUT</b>. Or tap <b>Scan with camera</b> and point at a shelf label.' : 'Keep this box selected. The scanner types the code and presses Enter. You can also type a code and press Enter.') + '</div></div>' +
-      (can('Manager') ? '<details class="card"' + (TOUCH ? '' : ' open') + '><summary><h3 style="display:inline">Test without a scanner</h3></summary><div class="small muted">Tap a code to send it as if it were scanned.</div>' +
+      (newLook() ? (TOUCH ? '' : '<div class="card nl-last"><h3><a href="#log">Last scans on this device</a></h3><div class="tablewrap"><table><tbody>' + (S.log.slice(0, 10).map(logRow).join('') || '<tr><td class="muted">No scans yet.</td></tr>') + '</tbody></table></div></div>') : // new look: no test buttons on the live station (they send real scans)
+      can('Manager') ? '<details class="card"' + (TOUCH ? '' : ' open') + '><summary><h3 style="display:inline">Test without a scanner</h3></summary><div class="small muted">Tap a code to send it as if it were scanned.</div>' +
       '<div class="small"><b>1 · Worker badge</b></div><div class="sim" id="simW"></div>' +
       '<div class="small"><b>2 · Work order net label</b></div><div class="sim" id="simB"></div>' +
       '<div class="small"><b>3 · Box label</b></div><div class="sim" id="simL"></div>' +
@@ -752,6 +781,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       else p = 'Tap IN or OUT';
     }
     document.getElementById('prompt').innerHTML = p;
+    var stn = document.querySelector('.station'); if (stn) stn.classList.toggle('pa-on', paMode()); // new look: the IN / OUT steps take the screen
     var acts = document.getElementById('acts');
     if (acts) acts.innerHTML = sess.emp ? '<div class="acts-io">' + ['PUTAWAY', 'TAKEOUT'].map(function (a) { return '<div class="io-w"><button type="button" class="act io' + (sess.mode === a ? ' on' : '') + '" data-act="' + a + '">' + esc(ACTS[a]) + '</button>' + tipBtn(a === 'PUTAWAY' ? 'IN' : 'OUT') + '</div>'; }).join('') + '</div>' +
       (sess.mode && !paMode() && sess.mode !== 'BOXCOUNT' ? '<div class="acts-h">Doing: <b>' + esc(ACTS[sess.mode]) + '</b> · <button type="button" class="linkbtn" data-act="CANCEL">stop</button></div>' : '') +
@@ -985,6 +1015,16 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
 
   // ---------- check before saving (owner 22 Nov 2026): each person switches it on or off; a very high number always asks ----------
   function checkOn() { return !((S.settings && S.settings.noCheck) || {})[sess.emp || (S.auth && S.auth.id) || '']; }
+  // New look (owner 20 Dec 2026): each person tries the new screens on their own phone with one switch in Help (off at first).
+  // Both looks save exactly the same scans and numbers; only the screens differ. Page opens count per look (How it is used).
+  function meId() { return sess.emp || (S.auth && S.auth.id) || ''; }
+  function newLook() { return !!((S.settings && S.settings.newLook) || {})[meId()]; }
+  function setLook(on) { S.settings.newLook = S.settings.newLook || {}; if (on) S.settings.newLook[meId()] = true; else delete S.settings.newLook[meId()]; save(); document.body.classList.toggle('nl', on); use('act:LOOK ' + (on ? 'new' : 'old')); }
+  function nlSteps(list) { // the Amazon-style numbered steps: [label, 'done' | 'now' | ''] -> a row of circles that turn into ticks
+    return '<ol class="nl-steps">' + list.map(function (x, i) { return '<li class="' + (x[1] || '') + '"><span class="nl-num">' + (x[1] === 'done' ? '✓' : i + 1) + '</span><span class="nl-lab">' + x[0] + '</span></li>'; }).join('') + '</ol>';
+  }
+  function recentSizes() { return (((S.settings && S.settings.recent) || {})[meId()] || []).slice(0, 6); }
+  function addRecent(n) { if (!n || n.offRack) return; S.settings.recent = S.settings.recent || {}; var me = meId(), l = (S.settings.recent[me] || []).filter(function (x) { return x.s !== n.size || !!x.w !== isWin(n); }); l.unshift({ s: n.size, w: isWin(n) ? 1 : 0 }); S.settings.recent[me] = l.slice(0, 6); save(); }
   function setCheck(on) { S.settings.noCheck = S.settings.noCheck || {}; var me = sess.emp || (S.auth && S.auth.id) || ''; if (on) delete S.settings.noCheck[me]; else S.settings.noCheck[me] = true; save(); }
   // o = { title, what, rows: [[label, before, after]], notes, warn, sure }. Shows the change in #adjust; Yes saves, Back goes back.
   function check(o, go, back) {
@@ -1232,9 +1272,14 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function paDraw() {
     var adj = document.getElementById('adjust'); if (!adj || !paMode()) return;
     var pa = sess.pa || {}; paint();
+    var nl = newLook(), step = !pa.net ? (pa.size ? 2 : 1) : 3;
+    var bar = nl ? '<div class="nl-pa">' + nlSteps([['Size', step > 1 ? 'done' : 'now'], ['Colour', step > 2 ? 'done' : step === 2 ? 'now' : ''], ['How many', step === 3 ? 'now' : '']]) +
+      '<button type="button" class="nl-cam" data-pa-cam="1" aria-label="Scan with camera" title="Scan with camera">📷</button></div>' : '';
+    var rec = nl && step === 1 ? recentSizes() : [];
     if (!pa.net) {
       var last = pa.last && BY_ID[pa.last];
-      adj.innerHTML = '<div class="pa">' + (last ? '<button type="button" class="act pa-same" data-pa-net="' + last.id + '">Same net again: ' + esc(netLabel(last)) + '</button>' : '') +
+      adj.innerHTML = '<div class="pa">' + bar + (last ? '<button type="button" class="act pa-same" data-pa-net="' + last.id + '">Same net again: ' + esc(netLabel(last)) + '</button>' : '') +
+        (rec.length ? '<div class="pa-step">Your last sizes</div><div class="pa-sizes nl-recent">' + rec.map(function (x) { return '<button type="button" class="act" data-pa-size="' + esc(x.s) + '" data-win="' + (x.w ? 1 : '') + '">' + esc(x.s.replace('x', ' × ')) + (x.w && !/FT$/i.test(x.s) ? ' <small>window</small>' : '') + '</button>'; }).join('') + '</div>' : '') +
         (pa.size ? '<div class="pa-step">' + esc(pa.size.replace('x', ' × ')) + ' · which color?' + (pa.win ? ' ' + tipBtn('WINCOL') : '') + '</div><div class="pa-cols">' +
           (pa.win && !NETS.some(function (n) { return n.size === pa.size && isWin(n) && !n.offRack; }) ? WIN_COLORS.map(function (c) { return '<button type="button" class="act pa-col" data-pa-win="' + esc(winId(pa.size, c)) + '"><span class="sw sw-' + c + '"></span>' + c + '</button>'; }).join('') :
           NETS.filter(function (n) { return n.size === pa.size; }).sort(function (a, b) { return COLORS.indexOf(a.color) - COLORS.indexOf(b.color); }).map(function (n) { return '<button type="button" class="act pa-col" data-pa-net="' + n.id + '"><span class="sw sw-' + n.color + '"></span>' + esc(n.color) + (n.topOnly ? ' <small>(top)</small>' : '') + '</button>'; }).join('')) +
@@ -1253,7 +1298,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       }
     } else if (BY_ID[pa.net] && BY_ID[pa.net].pick === FLOOR2) { // a net kept only on top of the racks: no box, only the top
       var tn = BY_ID[pa.net], tout = paOut();
-      adj.innerHTML = '<div class="pa pa-card' + (tout ? ' pa-outc' : '') + '"><div class="pa-net"><span class="sw sw-' + tn.color + '"></span>' + esc(netLabel(tn).replace('x', ' × ')) + '<span class="pa-tot">' + onHand(tn.id) + ' in stock</span></div>' +
+      adj.innerHTML = '<div class="pa pa-card' + (tout ? ' pa-outc' : '') + '">' + bar + '<div class="pa-net"><span class="sw sw-' + tn.color + '"></span>' + esc(netLabel(tn).replace('x', ' × ')) + '<span class="pa-tot">' + onHand(tn.id) + ' in stock</span></div>' +
         (tout ? pickNote(tn) : '') +
         '<div class="pa-go">' + (tout ? 'Take it from the top of the racks' : 'Put it on top of the racks') + '</div><div class="pa-loc">TOP · ' + esc(topWhere(tn).slice(4)) + '</div><div class="pa-hint">' + esc(tn.offRack ? 'Not on the racks: kept in boxes on top of the racks, above side ' + tn.side + '.' : tn.color + ' nets are kept only on top of the racks, above side ' + tn.side + '.') + ' ' + '</div>' +
         topBlock(tout, topOf(tn.id), true) +
@@ -1261,7 +1306,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     } else {
       var n = BY_ID[pa.net], c = pa.box, have = counted(c, n.id), known = !!S.shelf[countKey(c, n.id)], cap = boxCap(c, n.id), out = paOut();
       var others = homeOf(n).filter(function (x) { return x !== c; });
-      adj.innerHTML = '<div class="pa pa-card' + (out ? ' pa-outc' : '') + '"><div class="pa-net"><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n).replace('x', ' × ')) + '<span class="pa-tot">' + onHand(n.id) + ' in stock</span></div>' +
+      adj.innerHTML = '<div class="pa pa-card' + (out ? ' pa-outc' : '') + '">' + bar + '<div class="pa-net"><span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n).replace('x', ' × ')) + '<span class="pa-tot">' + onHand(n.id) + ' in stock</span></div>' +
         (out ? pickNote(n) : '') +
         '<div class="pa-go">' + (out ? 'Take it out of box' : 'Put it in box') + '</div><div class="pa-loc">' + esc(c) + '</div><div class="pa-hint">' + esc(locHint(c)) + '</div>' +
         '<div class="pa-have">In this box: <b>' + (known ? have : '—') + '</b>' + (cap ? ' · a full box holds ' + cap : '') + (!out && cap && have >= cap ? ' · <b>box is full</b>' : '') + '</div>' +
@@ -1276,6 +1321,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (tq) tq.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); var v = parseInt(tq.value, 10); if (v > 0) paAdd(v, 'part'); } };
     if (tn) tn.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); var v = parseInt(tn.value, 10); if (v > 0) paAdd(v, 'full'); } };
     adj.onclick = function (e) {
+      if (e.target.closest('[data-pa-cam]')) { e.stopPropagation(); var cb = document.getElementById('camBtn'); if (cb) cb.click(); return; }
       var b = e.target.closest('[data-pa-size],[data-pa-net],[data-pa-win],[data-pa-back],[data-pa-add],[data-pa-topfull],[data-pa-toppart],[data-pa-topother],[data-pa-box],[data-pa-other],[data-st]'); if (!b) return; e.stopPropagation();
       var d = b.dataset;
       if (d.paSize) { sess.pa.size = d.paSize; sess.pa.win = !!b.dataset.win; paDraw(); }
@@ -1314,6 +1360,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     return h + '<div class="pa-top-r"><span class="pa-top-l">' + (out ? 'Some nets<small>from a box on top</small>' : 'Part box<small>nets in a box that is not full</small>') + '</span><input id="paTopQty" type="number" min="1" inputmode="numeric" placeholder="nets" aria-label="' + (out ? 'Nets taken from the top' : 'Nets in the part box') + '"><button type="button" class="btn primary" data-pa-topother="1">' + (out ? 'Take off top' : 'Put on top') + '</button></div></div>';
   }
   function paChoose(n, box) {
+    addRecent(n);
     sess.pa.net = n.id; sess.pa.size = null; sess.pa.box = box || (paOut() ? outBox(n) : paBox(n)); sess.await = 'paqty'; sess.net = n;
     if (n.pick === FLOOR2) fb((paOut() ? 'Take the ' + esc(netLabel(n)) + ' nets from the <b>' : 'Put the ' + esc(netLabel(n)) + ' nets on the <b>') + esc(topWhere(n)) + '</b>, then type how many.', 'ok');
     else fb((paOut() ? 'Take the ' + esc(netLabel(n)) + ' nets out of <b>' : 'Put the ' + esc(netLabel(n)) + ' nets in <b>') + esc(sess.pa.box) + '</b>, then tap how many.', 'ok');
@@ -2029,13 +2076,20 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     }
     function drawList() {
       var rows = made.rows.map(function (n) { var r = rackOf(n), want = made.tot[n.id]; return { n: n, want: want, r: r, short: Math.max(0, want - r.rack) }; });
-      var shorts = rows.filter(function (x) { return x.short; }), prodOk = woShortOn();
+      var shorts = rows.filter(function (x) { return x.short; }), prodOk = woShortOn(), nl = newLook();
+      function canProd(x) { return prodOk && stillShort(x) && !made.sent[x.n.id] && (!isWin(x.n) || woWinOn()); }
+      function bulkHtml() { // new look (owner 20 Dec 2026): one choice for every short line; each line can still be changed below
+        var np = shorts.filter(canProd).length, all = function (c) { return shorts.every(function (x) { return made.choice[x.n.id] === c || (c === 'cut' && !x.r.rack && made.choice[x.n.id] === 'drop'); }); };
+        return '<div class="nl-bulk"><div class="small"><b>For all ' + shorts.length + ' short line' + (shorts.length > 1 ? 's' : '') + ':</b></div><div class="pls-b">' +
+          [['keep', 'Keep all'], ['cut', 'Cut all to the box'], ['drop', 'Remove all']].map(function (o) { return '<button type="button" class="btn' + (all(o[0]) ? ' primary' : '') + '" data-pbulk="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+          (np ? '<button type="button" class="btn" data-pbulk="prod">Send all to production</button>' : '') + '</div><div class="small" id="pBulkMsg"></div></div>';
+      }
       shorts.forEach(function (x) { if (!stillShort(x) && !made.choice[x.n.id]) made.choice[x.n.id] = 'keep'; }); // the top covers it
       var html = pickSheet('Pick list · not final yet · ' + whenText(now()), rows.map(function (x) {
         var c = made.choice[x.n.id];
         return { n: x.n, qty: x.short && c ? lineQty(x) : x.want, drop: c === 'drop' && x.short, note: x.short && !c ? '<b>' + x.short + ' short</b>' : esc(noteText(x)) };
       }));
-      var warn = shorts.length ? '<div class="card pl-short"><h3>' + shorts.length + ' line' + (shorts.length > 1 ? 's are' : ' is') + ' short in the boxes ' + tipBtn('SHORT') + '</h3><div class="small">Pickers take nets only from the boxes on the racks. The top of the racks is used first. You can still make the list final.</div>' +
+      var warn = shorts.length ? '<div class="card pl-short"><h3>' + shorts.length + ' line' + (shorts.length > 1 ? 's are' : ' is') + ' short in the boxes ' + tipBtn('SHORT') + '</h3><div class="small">Pickers take nets only from the boxes on the racks. The top of the racks is used first. You can still make the list final.</div>' + (nl ? bulkHtml() : '') +
         shorts.map(function (x) {
           var n = x.n, c = made.choice[n.id], t = topFor(x), s2 = stillShort(x), stock = onHand(n.id), sent = made.sent[n.id], prodOn = prodOk && (!isWin(n) || woWinOn());
           var why = x.r.topOnly ? 'Wants <b>' + x.want + '</b>. Not on the racks: ' + (t ? '<b>pick ' + t + ' from the ' + esc(topWhere(n)) + '</b>' + (s2 ? ', ' + s2 + ' short.' : '.') + ' On top: ' + esc(topText(x.r.top)) + '.' : 'nothing on the ' + esc(topWhere(n)) + ', <b>made to order</b>.') : 'Wants <b>' + x.want + '</b>, the box' + (x.r.backup ? 'es have' : ' has') + ' <b>' + x.r.rack + '</b>' + (x.r.known ? '' : ' (no box number yet)') + '. ' +
@@ -2046,12 +2100,26 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
             '<div class="pls-b"><button type="button" class="btn" data-pprod="' + n.id + '|25">25 (1 box)</button><button type="button" class="btn" data-pprod="' + n.id + '|50">50 (2 boxes)</button>' +
             '<input type="number" class="pls-q" id="pq-' + n.id + '" min="1" max="' + WO_MAX + '" inputmode="numeric" placeholder="Other" aria-label="Other number"><button type="button" class="btn" data-pprod="' + n.id + '|q">Send</button></div>') +
             '<div class="small" data-pprodmsg="' + n.id + '"></div></div>' : '';
-          return '<div class="pls"><div class="pls-n"><span class="sw sw-' + n.color + '"></span><b>' + esc(netLabel(n)) + '</b> <code>' + esc(pickBox(n)) + '</code></div><div class="small">' + why + '</div><div class="pls-b">' +
-            [['keep', t ? 'Use the top box' : 'Keep ' + Math.min(x.want, stock)], ['cut', 'Cut to ' + Math.min(x.r.rack, stock)], ['drop', 'Remove line']].filter(function (o) { return o[0] !== 'cut' || x.r.rack > 0; })
-              .map(function (o) { return '<button type="button" class="btn' + (c === o[0] ? ' primary' : '') + '" data-pchoice="' + n.id + '|' + o[0] + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>' + prod + '</div>';
+          var own = '<div class="pls-b">' + [['keep', t ? 'Use the top box' : 'Keep ' + Math.min(x.want, stock)], ['cut', 'Cut to ' + Math.min(x.r.rack, stock)], ['drop', 'Remove line']].filter(function (o) { return o[0] !== 'cut' || x.r.rack > 0; })
+              .map(function (o) { return '<button type="button" class="btn' + (c === o[0] ? ' primary' : '') + '" data-pchoice="' + n.id + '|' + o[0] + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>' + prod;
+          var chosen = c ? { keep: t ? 'Use the top box' : 'Keep', cut: 'Cut to the box', drop: 'Removed' }[c] + (sent ? ' · ' + sent + ' sent to production' : '') : 'Not chosen yet';
+          return '<div class="pls"><div class="pls-n"><span class="sw sw-' + n.color + '"></span><b>' + esc(netLabel(n)) + '</b> <code>' + esc(pickBox(n)) + '</code>' + (nl ? ' <span class="pill ' + (c ? 'p-ok' : 'p-warn') + '">' + esc(chosen) + '</span>' : '') + '</div><div class="small">' + why + '</div>' +
+            (nl ? '<details class="pls-more"><summary>Change this line</summary>' + own + '</details>' : own) + '</div>';
         }).join('') + '</div>' : '';
       document.getElementById('pOut').innerHTML = warn + html + (made.bad.length ? '<div class="note small"><b>Not recognised (' + made.bad.length + '):</b><br>' + made.bad.map(esc).join('<br>') + '</div>' : '');
       lastNode = document.querySelector('#pOut .sheet');
+      document.querySelectorAll('[data-pbulk]').forEach(function (b) { b.onclick = function () {
+        var c = b.dataset.pbulk;
+        if (c !== 'prod') { shorts.forEach(function (x) { made.choice[x.n.id] = c === 'cut' && !x.r.rack ? 'drop' : c; }); drawList(); drawFinal(false); return; }
+        var todo = shorts.filter(canProd), m = document.getElementById('pBulkMsg'), go = function () {
+          todo.forEach(function (x) { woShortSend(x.n, 25, stillShort(x)); made.sent[x.n.id] = 25; if (!made.choice[x.n.id]) made.choice[x.n.id] = topFor(x) ? 'keep' : x.r.rack > 0 ? 'cut' : 'drop'; });
+          toast(todo.length + ' work order line' + (todo.length > 1 ? 's' : '') + ' sent to production, 25 each' + (sheetOn() && !navigator.onLine ? ': they go when the internet is back.' : '.'));
+          drawList(); drawFinal(false);
+        };
+        m.innerHTML = '<div class="cfm light"><div class="cfm-what">Send <b>25</b> each of ' + todo.map(function (x) { return esc(netLabel(x.n)); }).join(', ') + ' to production? Work orders for the rack are made. Labels are printed on Work orders.</div>' +
+          '<div class="cfm-b"><button type="button" class="btn primary" data-pbulkyes="1">Yes, send</button><button type="button" class="btn" data-pbulkyes="0">Back</button></div></div>';
+        m.querySelectorAll('[data-pbulkyes]').forEach(function (y) { y.onclick = function () { if (y.dataset.pbulkyes === '1') go(); else m.innerHTML = ''; }; });
+      }; });
       document.querySelectorAll('[data-pchoice]').forEach(function (b) { b.onclick = function () { var k = b.dataset.pchoice.split('|'); made.choice[k[0]] = k[1]; drawList(); drawFinal(false); }; });
       document.querySelectorAll('[data-pprod]').forEach(function (b) { b.onclick = function () {
         var k = b.dataset.pprod.split('|'), x = rows.filter(function (y) { return y.n.id === k[0]; })[0], msg = document.querySelector('[data-pprodmsg="' + k[0] + '"]');
@@ -2975,6 +3043,10 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         '<button type="button" class="btn" id="cusCfgS">Save</button><div class="small" id="cusCfgM"></div></details>';
     } else if (!cusView.busy) h += '<div class="small muted">Tap <b>Check the order sheet</b>.</div>';
     if (cusView.done && cusView.done.length) h = '<div id="cusChgDone"></div>' + h;
+    if (newLook()) { // new look: the same 1-2-3 steps as the Amazon page
+      var tk = d ? (d.orders || []).filter(function (o) { return !o.problems.length && !o.change && cusView.tick[cusPickKey(o)]; }).length : 0;
+      h = nlSteps([['Check the order sheet', d ? 'done' : 'now'], ['Tick the orders (fix the red ones in the sheet)', tk ? 'done' : d ? 'now' : ''], ['Send to production and print labels', tk ? 'now' : '']]) + h;
+    }
     box.innerHTML = h;
     box.querySelectorAll('[data-cus-tick]').forEach(function (b) { b.onchange = function () { if (b.checked) cusView.tick[b.dataset.cusTick] = 1; else delete cusView.tick[b.dataset.cusTick]; cusPaint(); }; });
     var all = document.getElementById('cusAll'); if (all) all.onchange = function () { (d.orders || []).forEach(function (o) { if (o.problems.length) return; if (all.checked) cusView.tick[cusPickKey(o)] = 1; else delete cusView.tick[cusPickKey(o)]; }); cusPaint(); };
@@ -3172,7 +3244,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       pane('list', woInStockHtml() + woLabelsCard() +
       '<div class="card" id="woDetail" hidden></div><div id="woDel"></div>' +
       '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3>Orders</h3><input id="woQ" type="search" class="wo-q" placeholder="Find order, size or ID" value="' + esc(woView.q) + '" autocomplete="off"><div class="row">' + [['open', 'Open'], ['done', 'Finished'], ['all', 'All']].map(function (f) { return '<button type="button" class="btn' + (woView.filter === f[0] ? ' primary' : '') + '" data-wo-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>' +
-      (delOk ? '<div class="row wo-delbar"><button type="button" class="btn" id="woDelSel">Delete ticked</button><button type="button" class="btn" id="woDelAll">Clear all work orders</button>' + tipBtn('WODELS') + '</div>' : '') +
+      (delOk ? (newLook() ? '<details class="wo-delm"><summary>⋯ Delete orders</summary><div class="row wo-delbar"><button type="button" class="btn" id="woDelSel">Delete ticked</button><button type="button" class="btn" id="woDelAll">Clear all work orders</button>' + tipBtn('WODELS') + '</div></details>'
+        : '<div class="row wo-delbar"><button type="button" class="btn" id="woDelSel">Delete ticked</button><button type="button" class="btn" id="woDelAll">Clear all work orders</button>' + tipBtn('WODELS') + '</div>') : '') +
       '<div class="tablewrap wo-tw"><table class="wo-tbl"><thead><tr>' + (delOk ? '<th><input type="checkbox" id="woTickAll" aria-label="Tick all"></th>' : '') + '<th>Order</th><th>Nets</th><th>Goes to</th><th>Ready</th><th>Where the nets are</th><th>Due</th><th>Made</th><th></th></tr></thead><tbody>' +
       (list.map(function (o) { var ls = o.lines || [], n = ls.length === 1 ? BY_ID[ls[0].net] : null, rd = o.nets ? woReadyOf(o) : null;
         return '<tr>' + (delOk ? '<td class="wo-c-tick"><input type="checkbox" data-wo-tick="' + esc(o.id) + '"' + (woView.tick[o.id] ? ' checked' : '') + ' aria-label="Tick ' + esc(o.id) + '"></td>' : '') + '<td class="wo-c-id"><button type="button" class="linkbtn wo-idl" data-wo-open="' + esc(o.id) + '"><code>' + esc(o.id) + '</code></button>' + (o.purpose === 'Custom' && o.custom ? woCusIds(o) : '') + (o.wait ? ' <span class="pill p-warn">labels not printed</span>' : '') + '</td><td class="wo-c-nets">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woWhat(o))) + ' · <b>' + o.qty + '</b></td>' +
@@ -3379,13 +3452,14 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
           return '<tr><td>' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(netLabel(n)) : esc(woNetText(id))) + (ok ? ' <span class="pill p-ok">ready</span>' : '') + (p.hand ? ' <span class="small">· ' + p.hand + ' completed by hand</span>' : '') + '</td><td>' + p.q + '</td><td>' + (p.work || '') + '</td><td>' + (p.packed || '') + '</td><td>' + ((apart ? p.ready : p.rack) || '') + '</td>' + (apart ? '<td>' + (p.rack || '') + '</td>' : '') + '<td>' + (p.ship || '') + '</td><td>' + (p.rej || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
       (mgr ? '<div class="row" style="align-items:flex-end"><label class="f">Due<input id="woDueE" type="datetime-local" value="' + woLocalInput(o.due) + '"></label><button class="btn" id="woDueS" type="button">Save due time</button>' +
         (woMixOn() && o.purpose !== 'Custom' ? '<button class="btn" id="woDestB" type="button">Change where it goes</button>' : '') + '</div><div id="woDestF"></div>' : '') +
+      (o.nets && newLook() ? '<div class="nl-ladder">' + WO_STEPS.map(function (s, k) { if (winOnly && (k === 2 || k === 3)) return ''; if (winOnly && k === 1) s = 'Stitching'; var q = (wait[k] || 0) + (k < WO_RACK ? recv[k] || 0 : 0); return '<span class="' + (q ? 'on' : '') + '"><b>' + q + '</b>' + esc(k === WO_RACK ? lastName : s) + '</span>'; }).filter(Boolean).join('<i>→</i>') + '</div>' : '') +
       (o.nets ? '<div class="tablewrap"><table class="wo-steps"><thead><tr><th>Step</th><th>Waiting</th><th>Received</th><th>Passed</th>' + (mgr ? '<th>Whole order at once ' + tipBtn('WOBULK') + '</th>' : '') + '</tr></thead><tbody>' +
         WO_STEPS.map(function (s, k) {
           if (winOnly && (k === 2 || k === 3)) return ''; // custom windows: Cutting, Stitching, Packing
           if (winOnly && k === 1) s = 'Stitching';
           var b = mgr && k < WO_RACK ? (wait[k] ? '<button type="button" class="btn" data-wo-bulk="RECV" data-k="' + k + '">All ' + wait[k] + ' received</button> ' : '') + (recv[k] ? '<button type="button" class="btn" data-wo-bulk="DONE" data-k="' + k + '">All ' + recv[k] + ' done</button>' : '') :
             k === WO_RACK && mgr ? (apart && wait[k] ? '<button type="button" class="btn" data-wo-bulk="READY" data-k="' + k + '">All ' + wait[k] + ' ready for ' + esc(woGoes(o.purpose, o.ref)) + '</button>' : '<span class="small muted">each net with its box</span>') : '';
-          return '<tr><td>' + esc(k === WO_RACK ? lastName : s) + '</td><td>' + (wait[k] || '') + '</td><td>' + (k < WO_RACK ? recv[k] || '' : '') + '</td><td>' + (passed[k] || '') + '</td>' + (mgr ? '<td>' + b + '</td>' : '') + '</tr>';
+          return '<tr' + (!wait[k] && !(k < WO_RACK && recv[k]) && !passed[k] ? ' class="wo-st-0"' : '') + '><td>' + esc(k === WO_RACK ? lastName : s) + '</td><td>' + (wait[k] || '') + '</td><td>' + (k < WO_RACK ? recv[k] || '' : '') + '</td><td>' + (passed[k] || '') + '</td>' + (mgr ? '<td>' + b + '</td>' : '') + '</tr>';
         }).join('') +
         (ready.length ? '<tr><td>Ready (not in stock)</td><td>' + ready.length + '</td><td></td><td></td>' + (mgr ? '<td><button type="button" class="btn" data-wo-bulk="SHIP" data-k="6">All ' + ready.length + ' shipped</button> ' + (o.purpose === 'Custom' ? '' : '<button type="button" class="btn" id="woMoveTop" data-n="' + ready.length + '">Move all ' + ready.length + ' to the top of the racks</button>') + '</td>' : '') + '</tr>' : '') +
         '</tbody></table></div>' +
@@ -3677,10 +3751,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var topics = (window.HELP_TOPICS || []).filter(function (t) { return (t !== 'Window and exhaust racks' || winOn()) && (t !== 'Amazon orders' || amzOk()); });
     h('<div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Help</h2><button class="btn" id="hPrint">Print cheat sheet</button></div>' +
       '<div class="card help-ver" id="hVer"></div>' +
+      '<div class="card nl-card"><label class="nl-tg"><input type="checkbox" id="nlTg"' + (newLook() ? ' checked' : '') + '><span class="tg"></span><span><b>New look</b></span></label>' + tipBtn('NEWLOOK') +
+      '<div class="small">' + (newLook() ? 'You are trying the new look: steps 1, 2, 3 and fewer taps. Turn it off any time.' : 'Try the new look: steps 1, 2, 3 and fewer taps. Turn it off any time.') + ' Your scans and numbers stay the same. <a href="#feedback">Tell us: old or new?</a></div></div>' +
       '<label class="f help-q">Type your question, a box code or a size<input id="hq" type="search" autocomplete="off" placeholder="e.g. room for 20, undo, AL-C5-R3, 210 90"></label>' +
       '<div class="help-chips">' + topics.map(function (t) { return '<button type="button" class="btn" data-ht="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>' +
       '<div id="hOut"></div>');
     helpVersion();
+    document.getElementById('nlTg').onchange = function () { setLook(this.checked); toast(this.checked ? 'New look is on. Turn it off here any time.' : 'Back to the old look.'); viewHelp(); };
     var inp = document.getElementById('hq'), outEl = document.getElementById('hOut');
     function item(e, open) { return '<details class="card help-a"' + (open ? ' open' : '') + '><summary>' + esc(e.q) + '</summary><div>' + e.a + '</div></details>'; }
     function draw(topic) {
@@ -3797,6 +3874,10 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var pages = Object.keys(NAV_NAME).filter(function (k) { return k !== 'feedback' && k !== 'usage' && navOk(k); });
     var shown = L ? L.filter(function (x) { return !mgr || fbView.st === 'All' || (fbView.st === 'Open' ? x.status === 'New' || x.status === 'Planned' : x.status === fbView.st); }) : [];
     h('<h2>Feedback ' + tipBtn('FEEDBACK') + '</h2>' +
+      '<div class="card fb-look"><h3>Old look or new look?</h3><div class="small muted">Turn the new look on or off in <a href="#help">Help</a>. Which one is easier for your work, and why?</div>' +
+      '<div class="seg" role="tablist" id="fbLook">' + ['Old', 'New'].map(function (k) { return '<button type="button" class="seg-b' + (fbView.look === k ? ' on' : '') + '" data-lk="' + k + '">' + k + ' look</button>'; }).join('') + '</div>' +
+      '<label class="f">Why<textarea id="fbLookT" rows="2" maxlength="2000" placeholder="e.g. the new IN steps are quicker"></textarea></label>' +
+      '<div class="row"><button type="button" class="btn primary" id="fbLookS">Send</button></div><div class="small" id="fbLookM"></div></div>' +
       '<div class="card fb-form"><h3>Tell us what to make better</h3>' +
       '<div class="seg" role="tablist" id="fbKind">' + kinds.map(function (k) { return '<button type="button" class="seg-b' + (fbView.kind === k[0] ? ' on' : '') + '" data-k="' + k[0] + '">' + k[1] + '</button>'; }).join('') + '</div>' +
       '<label class="f">Which page<select id="fbPage">' + pages.map(function (k) { return '<option value="' + k + '"' + (k === fbView.page ? ' selected' : '') + '>' + esc(NAV_NAME[k]) + '</option>'; }).join('') + '<option value="other">Something else</option></select></label>' +
@@ -3807,13 +3888,27 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       (fbView.err ? '<div class="small warn">' + esc(fbView.err) + '</div>' : '') +
       (!L ? '<div class="small muted">Loading…</div>' : !shown.length ? '<div class="small muted">Nothing here yet.</div>' :
         '<div class="fb-list">' + shown.slice(0, fbView.max).map(function (x) {
-          return '<div class="fb-item"><div class="fb-top"><b>' + esc(x.kind) + '</b> · ' + esc(NAV_NAME[x.page] || x.page || '') + ' · <span class="small muted">' + esc(fmtT(x.t)) + (mgr ? ' · ' + esc(wname(x.who)) : '') + '</span>' +
+          return '<div class="fb-item"><div class="fb-top"><b>' + esc(x.kind) + '</b> · ' + esc(x.page === 'look' ? 'Old or new look' : NAV_NAME[x.page] || x.page || '') + ' · <span class="small muted">' + esc(fmtT(x.t)) + (mgr ? ' · ' + esc(wname(x.who)) : '') + '</span>' +
             (mgr ? '<select class="fb-st" data-id="' + esc(x.id) + '">' + FB_STATES.map(function (st) { return '<option' + (st === x.status ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>' : '<span class="fb-pill">' + esc(x.status) + '</span>') + '</div>' +
             '<div class="fb-text">' + esc(x.text) + '</div>' + (x.reply ? '<div class="small"><b>Reply:</b> ' + esc(x.reply) + '</div>' : '') +
             (mgr ? '<div class="row fb-rep"><input class="fb-r" data-id="' + esc(x.id) + '" maxlength="500" placeholder="Reply (optional)" value="' + esc(x.reply || '') + '"><button type="button" class="btn" data-rep="' + esc(x.id) + '">Save reply</button></div>' : '') + '</div>';
         }).join('') + '</div>' + (shown.length > fbView.max ? '<button type="button" class="btn" id="fbMore">Show ' + Math.min(30, shown.length - fbView.max) + ' more</button>' : '')) + '</div>');
     document.getElementById('fbKind').onclick = function (e) { var b = e.target.closest('[data-k]'); if (!b) return; fbView.kind = b.dataset.k; this.querySelectorAll('.seg-b').forEach(function (x) { x.classList.toggle('on', x === b); }); };
     document.getElementById('fbPage').onchange = function () { fbView.page = this.value; };
+    document.getElementById('fbLook').onclick = function (e) { var b = e.target.closest('[data-lk]'); if (!b) return; fbView.look = b.dataset.lk; this.querySelectorAll('.seg-b').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+    document.getElementById('fbLookS').onclick = function () { // saved as Other feedback on the page "look" (no new sheet column): "New look: why"
+      var m = document.getElementById('fbLookM'), w = document.getElementById('fbLookT').value.trim();
+      if (!fbView.look) { m.textContent = 'Tap Old look or New look first.'; return; }
+      fbSendEv('Other', 'look', fbView.look + ' look' + (newLook() ? ' (using the new look)' : ' (using the old look)') + ': ' + (w || 'no reason given'), m);
+    };
+    function fbSendEv(kind, page, t, msg) {
+      var ev = { id: newId(), t: now(), type: 'FEEDBACK', kind: kind, page: page, text: t, app: APP_V };
+      if (sheetOn()) { if ((S.sheetV || 0) < USE_V) { msg.textContent = 'Feedback needs the Google Sheet script version ' + USE_V + '.'; return; } queue(ev); }
+      else { S.fbLocal = S.fbLocal || []; S.fbLocal.push({ id: ev.id, t: ev.t, who: S.auth.id, page: ev.page, kind: ev.kind, text: t, status: 'New', reply: '' }); save(); }
+      use('act:FEEDBACK');
+      (L || []).unshift({ id: ev.id, t: ev.t, who: S.auth.id, page: ev.page, kind: ev.kind, text: t, status: 'New', reply: '' }); if (!L) fbView.list = (S.fbLocal || []).slice().reverse();
+      fbView.look = ''; toast('Thank you. Feedback sent.'); viewFeedback();
+    }
     document.getElementById('fbSend').onclick = function () {
       var t = document.getElementById('fbText').value.trim(), msg = document.getElementById('fbMsg');
       if (t.length < 3) { msg.textContent = 'Type a few words first.'; return; }
@@ -3841,8 +3936,9 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
 
   // ---------- How the app is used (owner 19 Dec 2026, Code.gs v26): Owner and admins ----------
   var useView = { days: 7, data: null, err: '' };
-  var USE_ACT = { IN: 'IN', BOXADD: 'IN (put away)', OUT: 'OUT', MOVE: 'IN from the top', BOXCOUNT: 'Box recount', COUNT: 'Count', BOXQTY: 'Box number changed', UNDO: 'Undo', PICKLIST: 'Pick list Final', PICKED: 'Picked', PICKDONE: 'Picking done', FEEDBACK: 'Feedback sent', WOSTEP: 'Work order step' };
+  var USE_ACT = { LOOK: 'Switched to the look:', IN: 'IN', BOXADD: 'IN (put away)', OUT: 'OUT', MOVE: 'IN from the top', BOXCOUNT: 'Box recount', COUNT: 'Count', BOXQTY: 'Box number changed', UNDO: 'Undo', PICKLIST: 'Pick list Final', PICKED: 'Picked', PICKDONE: 'Picking done', FEEDBACK: 'Feedback sent', WOSTEP: 'Work order step' };
   function useName(w) {
+    if (/^look:/.test(w)) return w.slice(5) === 'new' ? 'New look' : 'Old look';
     var m = /^(page|act|no):(.*)$/.exec(w); if (!m) return w;
     if (m[1] === 'page') return NAV_NAME[m[2]] || m[2];
     var p = m[2].split(' '), t = p.shift(); return (USE_ACT[t] || t) + (p.length ? ' ' + p.join(' ') : '');
@@ -3857,6 +3953,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       (!d ? '<div class="card small muted">Loading…</div>' :
         '<div class="u-grid"><div class="card"><h3>Pages opened</h3>' + bars(sum('page')) + '</div><div class="card"><h3>Actions</h3>' + bars(sum('act')) + '</div>' +
         '<div class="card"><h3>Refused</h3>' + bars(sum('no')) + '</div><div class="card"><h3>Actions per person</h3>' + bars(sum('act', function (x) { return wname(x.who) + ' (' + x.who + ')'; })) + '</div>' +
+        '<div class="card"><h3>Old or new look (times used)</h3>' + bars(sum('look')) + '<div class="small muted">Per person:</div>' + bars(sum('look', function (x) { return wname(x.who) + ' · ' + x.what.slice(5) + ' look'; })) + '</div>' +
         '<div class="card"><h3>Actions per day</h3>' + bars(sum('act', function (x) { return x.day; }).sort(function (a, b) { return a[0] < b[0] ? 1 : -1; })) + '</div></div>'));
     document.getElementById('uDays').onclick = function (e) { var b = e.target.closest('[data-d]'); if (!b) return; useView.days = Number(b.dataset.d); useView.data = null; viewUsage(); };
     if (!d) useLoad().then(function () { if (lastPage === 'usage') viewUsage(); });
@@ -4187,7 +4284,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '28.1', newV = null, lastTouch = Date.now();
+  var APP_V = '28.2', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
@@ -4300,15 +4397,22 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     paintNav();
     if (!signedIn()) { document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.remove('on'); }); viewSignIn(); paintSync(); return; }
     var k = (location.hash || '').slice(1).split('?')[0]; // #help?q=words opens Help with a search
-    if (!VIEWS[k] || !navOk(k)) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); }
+    if (!VIEWS[k] || !navOk(k)) { k = can('Manager') && !TOUCH ? 'dashboard' : 'scan'; history.replaceState(null, '', location.pathname + location.search + '#' + k); paintNav(); } // the bottom bar marks the page shown, not the one asked for
+    document.body.classList.toggle('nl', newLook());
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + k); });
     paintTopMore(k);
     if (k === 'orders' && lastPage !== 'orders' && !woView.keep) woView.tab = ''; // coming back to Work orders: the Orders list again
-    woView.keep = false; if (lastPage !== k) { use('page:' + k); if (k === 'feedback') { fbView.list = null; fbView.page = lastPage && lastPage !== 'feedback' ? lastPage : fbView.page; } if (k === 'usage') useView.data = null; } lastPage = k;
+    woView.keep = false; if (lastPage !== k) { use('page:' + k); var lk = 'look:' + (newLook() ? 'new' : 'old'); if (!(S.use && S.use.c && S.use.c[lk])) use(lk); /* which look, once per send */ if (lastPage) window.scrollTo(0, 0); /* a new page opens at its top (owner 20 Dec 2026) */ if (k === 'feedback') { fbView.list = null; fbView.page = lastPage && lastPage !== 'feedback' ? lastPage : fbView.page; } if (k === 'usage') useView.data = null; } lastPage = k;
     VIEWS[k]();
+    sheetOldBar();
     if (afterRoute && afterRoute.k === k) { var ar = afterRoute.f; afterRoute = null; ar(); }
     var cb = app.querySelector('.chkBtn'); if (cb) cb.onclick = function (e) { e.stopPropagation(); openCheck(); }; // Check: Scan station, Rack map, Dashboard
     paintSync(); setTopH();
+  }
+  function sheetOldBar() { // owner and admins: one clear line when the Google Sheet script is older than this app needs
+    var need = parseInt(APP_V, 10), v = S.sheetV || 0;
+    if (!sheetOn() || !v || v >= need || !can('Admin') || !app.firstChild) return;
+    app.insertAdjacentHTML('afterbegin', '<div class="note sheet-old small"><b>The Google Sheet script is version ' + esc(v) + '. This app needs version ' + need + '.</b> Paste the new google-sheet/Code.gs into Apps Script and deploy a new version. Until then the newest features say they need it.</div>');
   }
   function setTopH() { var t = document.querySelector('header.top'); if (t) document.documentElement.style.setProperty('--top-h', t.offsetHeight + 'px'); } // sticky bars sit under the top bar
   window.addEventListener('resize', setTopH);
