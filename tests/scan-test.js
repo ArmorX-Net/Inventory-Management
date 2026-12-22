@@ -659,6 +659,18 @@ const STEPS = [
     await pa.emulateMedia({ media: 'screen' });
     expect('v23: a sticker is the Small label, 50 x 25 mm', Math.abs(sz[0] - 189) < 3 && Math.abs(sz[1] - 94.5) < 3);
     expect('v27.2: after printing, step 3 says all 3 stickers are printed and offers a new batch', /All 3 stickers printed/.test(await pa.textContent('.amz-go')) && !!(await pa.$('#amzNew')));
+    // owner 22 Dec 2026: standard nets bought on Amazon and made to the customer's size (order sheet) print once: sheet lines as CUSTOM,
+    // Amazon nets only for what the sheet does not cover; managers see a check when the two do not add up
+    const fitT = await pa.evaluate(() => {
+      const st = { amzData: { custom: { A: { lines: [{ h: '53', w: '44', unit: 'IN', col: 'GREY', qty: '3' }, { h: '34', w: '23', unit: 'IN', col: 'GREY', qty: '2' }] },
+        B: { lines: [{ h: '20', w: '30', unit: 'IN', col: 'BLACK', qty: '3' }] }, C: { lines: [{ h: '60', w: '90', unit: 'CM', col: 'BLACK', qty: '4' }] } } } };
+      const X = window.ArmorXAmazon({ S: () => st, esc: (x) => x }), P = (o, its) => ({ order: o, items: its.map(([s, q]) => ({ sku: s, 'quantity-purchased': String(q) })) });
+      const a = P('A', [['MQ-60x85-GR', 2], ['MQ-110x135-GR', 3]]), b = P('B', [['MQ-50x75-BK', 3], ['MQ-100x120-BK', 2]]), c = P('C', [['MQ-60x90-BK', 2]]);
+      return { a: X.stickerLines(a), b: X.stickerLines(b), c: X.stickerLines(c), ca: X.fitCheck(a), cb: X.fitCheck(b), cc: X.fitCheck(c) };
+    });
+    expect('v28.5: sheet sizes in inches for standard Amazon nets print once (5 nets, not 10), no check', fitT.a.join('|') === 'CUSTOM 53x44 IN GREY - Qty - 3|CUSTOM 34x23 IN GREY - Qty - 2' && fitT.ca === '');
+    expect('v28.5: 3 custom + 2 standard: the standard net the sheet does not cover still prints; managers see the check', fitT.b.join('|') === 'CUSTOM 20x30 IN BLACK - Qty - 3|MQ-100x120-BK - Qty - 2' && /3 custom \+ 2 standard = 5/.test(fitT.cb));
+    expect('v28.5: the sheet has more nets than Amazon sold: all sheet lines print, managers see the check', fitT.c.join('|') === 'CUSTOM 60x90 CM BLACK - Qty - 4' && /order sheet has 4 nets, Amazon sold 2/.test(fitT.cc));
     expect('v23: the pack page fits the phone', (await pa.evaluate(() => document.documentElement.scrollWidth)) <= 390);
     await pa.click('#amzBack'); await pa.click('[data-amz-go="hand"]'); await pa.waitForSelector('#amzHIn');
     await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.fill('#amzHIn', 'TRK002'); await pa.press('#amzHIn', 'Enter'); await pa.waitForTimeout(400);
