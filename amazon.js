@@ -132,11 +132,43 @@
     }
     function findParcel(code) { var c = norm(code); if (!c) return null; var ps = parcels(); return ps.filter(function (p) { return norm(p.trk) === c; })[0] || ps.filter(function (p) { return norm(p.order) === c && p.of === 1; })[0] || null; }
     function cusLines(c) { return c.lines.map(function (l) { return 'CUSTOM ' + l.h + 'x' + l.w + ' ' + l.unit + ' ' + l.col + ' - Qty - ' + (l.qty || 1); }); }
-    function stickerLines(p) { // the old macro's text: "SKU - Qty - n" per item; a custom order shows its sizes from the order sheet instead of the MQW item
-      var c = custom(p.order), out = [];
-      if (c && c.lines.length) out = cusLines(c);
-      p.items.forEach(function (r) { var s = String(r.sku || ''); if (c && c.lines.length && /^MQW-/i.test(s)) return; out.push(brand(s) + ' - Qty - ' + (r['quantity-purchased'] || 1)); });
+    // owner 22 Dec 2026: a customer buys standard nets on Amazon, then asks us to make them to their own size; the team writes the order in the
+    // custom order sheet and the made nets ship in that parcel. The parcel always holds the nets Amazon sold: the sheet lines print as CUSTOM,
+    // and an Amazon net prints only for the nets the sheet does not cover (3 custom + 2 standard). MQW items are covered first, then the
+    // closest size and colour (cm or inches, either way round), so the same net is never on the sticker twice.
+    var DOORCOL = { BK: 'BLACK', RB: 'BLACK', BRW: 'BROWN', TBR: 'BROWN', GR: 'GREY', RG: 'GREY' };
+    function netSku(s) { // a net Amazon sold: window / exhaust (MQ-, MQW-) or door (MQDR-, MQD-, MQ-DR-); size in cm, small side first
+      var k = sku(s), m;
+      if (k) { var f = k.feet ? 30.48 : 1; return { mqw: k.pre === 'MQW', col: COLOUR[k.c2].toUpperCase(), cm: [k.h * f, k.w * f].sort(function (a, b) { return a - b; }) }; }
+      m = /^MQ(?:-?DR|D)-(\d+(?:\.\d+)?)[xX](\d+(?:\.\d+)?)-([A-Z]+)$/.exec(String(s || '').trim().toUpperCase());
+      return m ? { mqw: false, door: true, col: DOORCOL[m[3]] || m[3], cm: [Number(m[1]), Number(m[2])].sort(function (a, b) { return a - b; }) } : null;
+    }
+    function cusCm(l) { var f = { CM: 1, IN: 2.54, INCH: 2.54, FT: 30.48 }[String(l.unit || '').toUpperCase()], h = parseFloat(l.h), w = parseFloat(l.w); return f && h > 0 && w > 0 ? [h * f, w * f].sort(function (a, b) { return a - b; }) : null; }
+    function fit(p) { // which Amazon nets of this parcel the order sheet covers; what is left prints as the Amazon SKU
+      var c = custom(p.order), items = p.items.map(function (r) { var q = Number(r['quantity-purchased']) || 1, k = netSku(r.sku); return { r: r, k: k, qty: q, left: q }; });
+      var lines = c && c.lines.length ? c.lines.map(function (l) { var q = Number(l.qty) || 1; return { l: l, cm: cusCm(l), col: String(l.col || '').toUpperCase(), qty: q, left: q }; }) : [];
+      if (lines.length) {
+        var pairs = [];
+        items.forEach(function (it) { if (!it.k) return; lines.forEach(function (ln) {
+          var near = it.k.cm && ln.cm && Math.abs(it.k.cm[0] - ln.cm[0]) <= 8 && Math.abs(it.k.cm[1] - ln.cm[1]) <= 8;
+          pairs.push({ it: it, ln: ln, sc: (near ? 4 : 0) + (it.k.col === ln.col ? 2 : 0) + (it.k.mqw ? 1 : 0) });
+        }); });
+        pairs.sort(function (a, b) { return b.sc - a.sc; });
+        pairs.forEach(function (x) { var n = Math.min(x.it.left, x.ln.left); x.it.left -= n; x.ln.left -= n; });
+      }
+      var amz = items.reduce(function (a, it) { return a + (it.k ? it.qty : 0); }, 0), cus = lines.reduce(function (a, ln) { return a + ln.qty; }, 0);
+      return { c: lines.length ? c : null, items: items, amz: amz, cus: cus, std: items.reduce(function (a, it) { return a + (it.k ? it.left : 0); }, 0) };
+    }
+    function stickerLines(p) { // the old macro's text: "SKU - Qty - n" per item; custom nets show their sizes from the order sheet
+      var f = fit(p), out = f.c ? cusLines(f.c) : [];
+      f.items.forEach(function (it) { if (it.left > 0) out.push(brand(String(it.r.sku || '')) + ' - Qty - ' + it.left); });
       return out;
+    }
+    function fitCheck(p) { // managers only, on screen: the order sheet and Amazon's order do not add up
+      var f = fit(p); if (!f.c) return '';
+      if (f.cus > f.amz) return 'Check: the order sheet has ' + f.cus + ' net' + (f.cus === 1 ? '' : 's') + ', Amazon sold ' + f.amz + '.';
+      if (f.std) return 'Check: ' + f.cus + ' custom + ' + f.std + ' standard = ' + f.amz + ' net' + (f.amz === 1 ? '' : 's') + ' Amazon sold.';
+      return '';
     }
     function where(p) { // where the nets of this parcel are
       var out = [], os = (S().wo && S().wo.orders) || {}, c = custom(p.order), sent = {};
@@ -230,7 +262,7 @@
           (P.list.length ? '<table class="amz-list"><thead><tr><th>#</th><th>Tracking · order</th><th>Sticker · where the nets are</th><th></th></tr></thead><tbody>' + P.list.map(function (e, i) {
             var p = e.bad ? null : findParcel(e.trk), lines = e.bad ? [] : stickerText(e);
             return '<tr class="' + (e.bad ? 'amz-bad' : '') + '"><td>' + (i + 1) + '</td><td><b>' + esc(e.trk || e.code) + '</b><br><span class="small">' + esc(e.bad ? 'Not in the Waiting for pickup file: load a newer file, or check the label' : e.order + (e.of > 1 ? ' · parcel ' + e.no + ' of ' + e.of : '')) + '</span></td>' +
-              '<td class="small">' + (A.edit === i ? '<textarea id="amzEd" rows="4">' + esc(lines.join('\n')) + '</textarea><button type="button" class="btn" id="amzEdOk">Save</button>' : lines.map(esc).join('<br>') + (mg && !e.bad ? ' <button type="button" class="linkbtn" data-amz-ed="' + i + '">Edit</button>' : '')) + (e.text ? '<br><i>edited</i>' : '') + (p ? '<div class="muted">' + esc(where(p)) + '</div>' : '') + '</td><td><button type="button" class="pop-x" data-amz-x="' + i + '" aria-label="Remove">✕</button></td></tr>';
+              '<td class="small">' + (A.edit === i ? '<textarea id="amzEd" rows="4">' + esc(lines.join('\n')) + '</textarea><button type="button" class="btn" id="amzEdOk">Save</button>' : lines.map(esc).join('<br>') + (mg && !e.bad ? ' <button type="button" class="linkbtn" data-amz-ed="' + i + '">Edit</button>' : '')) + (e.text ? '<br><i>edited</i>' : '') + (p ? '<div class="muted">' + esc(where(p)) + '</div>' + (mg && fitCheck(p) ? '<div class="amz-badt">' + esc(fitCheck(p)) + '</div>' : '') : '') + '</td><td><button type="button" class="pop-x" data-amz-x="' + i + '" aria-label="Remove">✕</button></td></tr>';
           }).join('') + '</tbody></table>' : '<div class="small muted">Nothing scanned yet. Start with the first label that came out of the printer.</div>')) +
         step(3, printed, 'Print the stickers', 'AMZPRINT', (printed ? party('All ' + stk + ' sticker' + (stk === 1 ? '' : 's') + ' printed. Stick them on in the same order.', '<div class="row"><button type="button" class="btn" id="amzNew">Start a new batch</button></div>') : '') +
           '<div class="amz-count"><b>' + ok.length + '</b> scanned = <b>' + stk + '</b> sticker' + (stk === 1 ? '' : 's') + '</div>' +
@@ -453,6 +485,6 @@
       document.querySelectorAll('[data-amz-roff]').forEach(function (b) { b.onclick = function () { act({ action: 'amzright', id: b.dataset.amzRoff, on: false }, function () { return 'Taken back.'; }); }; });
     }
 
-    return { view: view, parseFile: parseFile, stickerLines: stickerLines, plan: plan };
+    return { view: view, parseFile: parseFile, stickerLines: stickerLines, fitCheck: fitCheck, plan: plan };
   };
 })();

@@ -30,6 +30,8 @@ window.HELP_QA = [
     a: 'You picked a different report than the step asks for. Nothing was loaded. Pack and Hand over need <b>Waiting for pickup</b>; Make needs <b>Unshipped orders</b>. Download the right one and try again.' },
   { amz: 1, t: 'Amazon orders', q: 'In what order do I scan the shipping labels?', k: 'pack scan order printer shipping label sticker sequence',
     a: 'In the order they came out of the printer, first label first. The stickers then print in exactly that order, so the team can stick them on one by one without reading them.' },
+  { amz: 1, t: 'Amazon orders', q: 'What does a sticker show for a custom order?', k: 'sticker custom order sheet standard nets made to size twice double check custom standard',
+    a: 'Every net that goes in the parcel, once. Nets in the custom order sheet show as <b>CUSTOM</b> with their size. Nets Amazon sold that the sheet does not cover show as the Amazon SKU (for example 3 custom + 2 standard). Managers see a <b>Check</b> line on the Pack list when the sheet and Amazon\'s order do not add up.' },
   { amz: 1, t: 'Amazon orders', q: 'A shipping label shows red: not in the file', k: 'red not found not in the waiting for pickup file label unknown',
     a: 'That parcel is not in the Waiting for pickup file you loaded. Download a newer file and load it in step 1, then scan the label again. Remove the red line with ✕.' },
   { amz: 1, t: 'Amazon orders', q: 'What do Make, From stock, Ready stock and Custom mean?', k: 'make from stock ready stock feet custom already sent list window',
