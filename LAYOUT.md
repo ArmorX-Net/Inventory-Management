@@ -31,7 +31,7 @@ Owner decision 22 Nov 2026: pickers could not tell the colours apart in the shar
 Source: the owner's plan workbook `Window_rack_plan_v3_inside_outside.xlsx` ("Every box" tab). `tools/make-windownets.py` turns it and the SKU master into `data/windownets.js`. No sales numbers are copied into the repo.
 
 1. **One size per column, one colour per row.** R3 Black, R4 Grey, R2 Cream, R1 White. **R5 = Returns**: kept empty for now (labelled RETURNS), not a stock box.
-2. **Sizes small to big, small number first** (90x120, never 120x90; no H or W for windows). Feet sizes sit next to their cm twin (3x4 ft right after 90x120).
+2. **Sizes small to big** (the order uses the small number first). On screens and labels a size is written **as the Amazon SKU writes it** (owner 23 Dec 2026): 90x120, 3x2.5 ft, 30x25. No H or W for windows. Feet sizes sit next to their cm twin (3x4 ft right after 90x120).
 3. **Inside room: racks O, P, Q** (exhaust), each with a **F**ront face (towards packing) and a **B**ack face, read left to right as faced: OF, PF, QF (20x20 to 35x45), walk round the Q end, QB, PB, OB (35x50 to 50x90). Q is by the main door, O by the back door to rack N.
 4. **Outside: racks E to N** (windows), ER, EL ... NL, small to big.
 5. **No box size.** Window boxes hold what fits; the count is what the app keeps. The top of the racks is kept as boxes counted one by one, above the side of that size ("top above HR").

@@ -93,7 +93,10 @@
 //   above its side), Ready or Shipped like doors. A short pick list line of a window net can send it to production (WOSHORT).
 // Version 28 (19 Dec 2026, owner): label printing rights with a timeline. A manager gives them for today, 7 days, 1 month or 6 months
 //   (WORIGHT days: 1, 7, 30, 182) and takes them back any time; the app shows who has them and until when.
-var VERSION = 28;
+// Version 29 (23 Dec 2026, team feedback): Amazon Pack keeps every printed packing sticker (AMZPRINT, "Amazon printed" tab: tracking,
+//   order and the sticker text the app made). The app compares it with the order sheet now, so a manager sees a parcel whose custom order
+//   changed after its sticker was printed, or an order with a new shipping label, and prints that one sticker again. No stock change.
+var VERSION = 29;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -130,6 +133,7 @@ var TABS = {
   'Amazon picked up': ['order-id', 'tracking-id', 'picked-up-date', 'sku', 'quantity-purchased', 'current-shipment-status'],
   'Amazon sent': ['Time', 'By', 'Order', 'Item', 'SKU', 'Qty', 'Work order', 'Ship', 'Trial', 'Request'],
   'Amazon hand over': ['Event ID', 'Time', 'By', 'Tracking', 'Order', 'Day', 'Trial', 'Shipped nets', 'Undone'],
+  'Amazon printed': ['Event ID', 'Time', 'By', 'Tracking', 'Order', 'Day', 'Trial', 'Sticker'],
   'Amazon log': ['Time', 'By', 'What'],
   // version 26: feedback from the app and how it is used
   Feedback: ['ID', 'Time', 'Badge', 'Level', 'Page', 'Kind', 'Text', 'App', 'Status', 'Updated', 'By', 'Reply'],
@@ -191,7 +195,7 @@ function sheet_(name) {
 }
 var HDR_OK_ = {};
 // columns that hold net barcodes: kept as plain text, so a code such as 000002001 keeps its zeros (Google Sheets turns digits into a number) (version 22)
-var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11], 'Amazon waiting': [1, 2, 3, 4, 5, 6, 7, 8], 'Amazon unshipped': [1, 2, 3, 4, 5], 'Amazon picked up': [1, 2, 3, 4], 'Amazon sent': [3, 4, 7], 'Amazon hand over': [1, 4, 5, 8], 'Usage daily': [1] };
+var TEXT_COLS_ = { 'WO nets': [1], 'WO nets done': [1], Production: [6], 'Left-overs': [5, 11], 'Amazon waiting': [1, 2, 3, 4, 5, 6, 7, 8], 'Amazon unshipped': [1, 2, 3, 4, 5], 'Amazon picked up': [1, 2, 3, 4], 'Amazon sent': [3, 4, 7], 'Amazon hand over': [1, 4, 5, 8], 'Amazon printed': [1, 4, 5, 8], 'Usage daily': [1] };
 function txt_(sh, name, row, n) { (TEXT_COLS_[name] || []).forEach(function (c) { if (n > 0) sh.getRange(row, c, n, 1).setNumberFormat('@'); }); }
 function rows_(name) {
   var sh = sheet_(name), n = sh.getLastRow();
@@ -1964,6 +1968,11 @@ function amzHandRows_() {
   return rows_('Amazon hand over').filter(function (r) { return r[0] && !r[8] && (String(r[6]) === 'yes') === trial && new Date(r[1]).getTime() > since; })
     .map(function (r) { return { id: String(r[0]), t: iso_(r[1]), by: String(r[2]), trk: String(r[3]), order: String(r[4]), day: String(r[5]), nets: String(r[7] || '') }; });
 }
+function amzPrintRows_() { // packing stickers printed in the last 4 days (version 29)
+  var trial = amzTrial_(), since = Date.now() - 4 * 864e5;
+  return rows_('Amazon printed').filter(function (r) { return r[0] && (String(r[6]) === 'yes') === trial && new Date(r[1]).getTime() > since; })
+    .map(function (r) { return { id: String(r[0]), t: iso_(r[1]), by: String(r[2]), trk: String(r[3]), order: String(r[4]), auto: String(r[7] || '') }; });
+}
 function amzRead_(me) {
   if (!amzCan_(me)) return { ok: false, error: 'Amazon orders are not open for you.' };
   var cfg = amzCfg_(), W = woLoad_(), rep = {}, want = {};
@@ -1971,7 +1980,7 @@ function amzRead_(me) {
   rep.W.rows.concat(rep.U.rows).forEach(function (r) { want[r[0]] = 1; });
   var x = { ok: true, v: VERSION, mode: cfg.mode, owner: me.level === 'Owner', manage: amzManage_(me), admin: atLeast_(me.level, 'Admin'), trial: cfg.mode === 'trial',
     check: !!cfg.check, checkBy: cfg.checkBy || '', checkAt: cfg.checkAt || '', stockSet: !!cfg.stock.id, stockTab: cfg.stock.tab || '', state: amzStatus_(), reports: rep,
-    custom: amzCustom_(want), sent: amzSent_(W), hand: amzHandRows_(), at: new Date().toISOString() };
+    custom: amzCustom_(want), sent: amzSent_(W), hand: amzHandRows_(), printed: amzPrintRows_(), at: new Date().toISOString() };
   if (x.manage) x.rights = cfg.rights;
   if (me.level === 'Owner') x.key = PropertiesService.getScriptProperties().getProperty('AMZ_KEY') || '';
   if (cfg.check) { var s = amzStock_(); x.stock = s.stock || null; x.stockErr = s.error || ''; }
@@ -2074,6 +2083,13 @@ function amzSend_(me, body, t) {
 // hand over at pickup: AMZHAND { trk, order } one parcel; AMZUNHAND { undoes } takes one back. Not in Trial: ready custom nets of that order are Shipped.
 function amzEvent_(ev, me, station) {
   if (!amzCan_(me)) return 'Amazon orders are not open for you.';
+  if (ev.type === 'AMZPRINT') { // a packing sticker was printed (version 29): kept so a later change of the order can be seen. Nothing else changes.
+    if (findRow_('Amazon printed', ev.id)) return null;
+    var pt = ev.t ? new Date(ev.t) : new Date(), ptrk = String(ev.trk || '').trim().slice(0, 60), pord = String(ev.order || '').trim().slice(0, 40); if (!ptrk) return 'Scan the parcel.';
+    var P = sheet_('Amazon printed'), pl = P.getLastRow(); ensureRows_(P, pl + 1); txt_(P, 'Amazon printed', pl + 1, 1);
+    P.getRange(pl + 1, 1, 1, 8).setValues([[ev.id, pt, me.id, ptrk, pord, day_(pt), amzTrial_() ? 'yes' : '', String(ev.auto || '').slice(0, 2000)]]);
+    return null;
+  }
   if (findRow_('Amazon hand over', ev.id)) return null; // saved twice: once is enough
   var t = ev.t ? new Date(ev.t) : new Date(), H = sheet_('Amazon hand over'), trial = amzTrial_(), W = woLoad_();
   ev.who = me.id;
@@ -2112,6 +2128,7 @@ function amzTrialDel_(me, t) { // the owner: every trial work order, send and ha
   WO_ = null;
   var S = rows_('Amazon sent').filter(function (r) { return r[0] && String(r[8]) !== 'yes'; }), H = rows_('Amazon hand over').filter(function (r) { return r[0] && String(r[6]) !== 'yes'; });
   rewrite_('Amazon sent', S, TABS['Amazon sent'].length); rewrite_('Amazon hand over', H, TABS['Amazon hand over'].length);
+  rewrite_('Amazon printed', rows_('Amazon printed').filter(function (r) { return r[0] && String(r[6]) !== 'yes'; }), TABS['Amazon printed'].length);
   if (!woLoad_().o.some(function (o) { return /^AW\d+$/.test(String(o[0])); })) PropertiesService.getScriptProperties().setProperty('WO_SEQ_AW', '0');
   amzLog_(me.id, 'Deleted trial data: ' + ids.length + ' work orders');
   return { ok: true, v: VERSION, orders: ids.length };

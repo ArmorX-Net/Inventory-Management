@@ -124,7 +124,13 @@ check('window box codes never clash with door boxes', Object.keys(WB).concat(RET
 check('Returns boxes are all on R5 and hold nothing', RET.every((c) => /-R5$/.test(c) && !WB[c]));
 check('no sales numbers in the window data (perDay all 0)', WN.every((n) => !n.perDay));
 check('windows have no box size (cap 0)', WN.every((n) => n.cap === 0));
-check('window sizes show the small number first', WN.every((n) => { const p = n.size.replace(' ft', '').split('x').map(Number); return p[0] <= p[1]; }));
+check('window size keys are small number first (ids, search, size order)', WN.every((n) => { const p = n.size.replace(' ft', '').split('x').map(Number); return p[0] <= p[1]; }));
+// owner 23 Dec 2026: sizes are shown the way the Amazon SKU writes them; WINDOW_SKU_SIZES lists only the sizes whose SKU puts the bigger number first
+const WSKU = ww.WINDOW_SKU_SIZES || {};
+const shown = (n) => WSKU[n.size] || n.size, skuSize = (k) => { const m = /^MQ-([\d.]+)x([\d.]+)-/.exec(k); return m && Number(m[1]) + 'x' + Number(m[2]); };
+check('every window net with a SKU is shown exactly as its SKU writes the size', WN.every((n) => !n.skus || n.skus.split(',').every((k) => skuSize(k.trim()) === shown(n).replace(' ft', ''))), WN.filter((n) => n.skus && skuSize(n.skus.split(',')[0]) !== shown(n).replace(' ft', '')).map((n) => n.id + ' ' + n.skus).slice(0, 5).join(', '));
+check('the SKU size list only swaps the two numbers (same net)', Object.keys(WSKU).every((k) => { const a = k.replace(' ft', '').split('x'), b = WSKU[k].replace(' ft', '').split('x'); return a[0] === b[1] && a[1] === b[0] && /ft$/.test(k) === /ft$/.test(WSKU[k]); }) && Object.keys(WSKU).length === 21, Object.keys(WSKU).length);
+check('3x2.5 ft shows as the SKU MQ-3x2.5 writes it', WSKU['2.5x3 ft'] === '3x2.5 ft' && !WSKU['90x120'] && !WSKU['30x35']);
 check('window and exhaust colours: Black, Grey, Cream, White, Yellow', WN.every((n) => ['Black', 'Grey', 'Cream', 'White', 'Yellow'].includes(n.color) && ['Window', 'Exhaust'].includes(n.type)));
 Object.keys(WB).forEach((c) => {
   const b = WB[c], m = WCODE.exec(c), n = wById[b.nets[0]];

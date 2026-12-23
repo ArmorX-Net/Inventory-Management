@@ -659,6 +659,29 @@ const STEPS = [
     await pa.emulateMedia({ media: 'screen' });
     expect('v23: a sticker is the Small label, 50 x 25 mm', Math.abs(sz[0] - 189) < 3 && Math.abs(sz[1] - 94.5) < 3);
     expect('v27.2: after printing, step 3 says all 3 stickers are printed and offers a new batch', /All 3 stickers printed/.test(await pa.textContent('.amz-go')) && !!(await pa.$('#amzNew')));
+    // owner 23 Dec 2026 (Code.gs v29): every printed sticker is saved (AMZPRINT); a parcel can print its one sticker again;
+    // managers see a parcel whose order changed after its sticker was printed
+    await pa.waitForTimeout(400);
+    const pe = posted.filter((e) => e.type === 'AMZPRINT');
+    expect('v29: printing saves one AMZPRINT per parcel with its tracking ID and the sticker text', pe.length === 3 && pe.some((e) => e.trk === 'TRK003' && /CUSTOM 44.5x31 IN WHITE/.test(e.auto)) || (await pa.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')).amzPrinted.length)) === 3);
+    expect('v29: no changed parcels right after printing', !(await pa.$('.amz-chg')));
+    amzData.custom['403-1234567-7654321'].lines[0].h = '50'; // the order team changed the customer's size after packing
+    await pa.reload(); await pa.waitForTimeout(1500); await pa.evaluate(() => { location.hash = 'scan'; }); await pa.evaluate(() => { location.hash = 'amazon'; }); await pa.waitForSelector('.amz-head'); await pa.waitForTimeout(500); // opens once the sign-in check says Amazon orders are open
+    const chg = (await pa.$('.amz-chg')) ? await pa.textContent('.amz-chg') : '';
+    expect('v29: the custom order changed after printing: managers see that parcel, what the sticker said and what it says now', /1 parcel changed after the sticker was printed/.test(chg) && /403-1234567-7654321/.test(chg) && /44.5x31/.test(chg) && /CUSTOM 50x31 IN WHITE/.test(chg));
+    await pa.click('[data-amz-re="TRK003"]'); await pa.waitForTimeout(200);
+    const re1 = await pa.$$eval('#print-area .lbl-amz', (ls) => ls.map((l) => l.textContent));
+    expect('v29: Print new sticker prints only that parcel, from the order sheet as it is now, and the warning goes', re1.length === 1 && /TRK003/.test(re1[0]) && /CUSTOM 50x31 IN WHITE/.test(re1[0]) && !(await pa.$('.amz-chg')));
+    await pa.click('[data-amz-go="pack"]').catch(() => {}); if (!(await pa.$('#amzIn'))) { await pa.click('#amzBack'); await pa.click('[data-amz-go="pack"]'); }
+    await pa.waitForSelector('#amzIn');
+    await pa.click('[data-amz-one="1"]'); await pa.waitForTimeout(200);
+    const re2 = await pa.$$eval('#print-area .lbl-amz', (ls) => ls.map((l) => l.textContent));
+    expect('v29: Print again on a Pack line prints that one sticker', re2.length === 1 && /TRK001/.test(re2[0]));
+    await pa.fill('#amzIn', 'TRK002'); await pa.press('#amzIn', 'Enter');
+    expect('v29: scanning a parcel again offers Print this sticker again', !!(await pa.$('#amzOneAgain')));
+    await pa.click('#amzOneAgain'); await pa.waitForTimeout(200);
+    const re3 = await pa.$$eval('#print-area .lbl-amz', (ls) => ls.map((l) => l.textContent));
+    expect('v29: ... and it prints only that parcel', re3.length === 1 && /TRK002/.test(re3[0]));
     // owner 22 Dec 2026: standard nets bought on Amazon and made to the customer's size (order sheet) print once: sheet lines as CUSTOM,
     // Amazon nets only for what the sheet does not cover; managers see a check when the two do not add up
     const fitT = await pa.evaluate(() => {
@@ -774,7 +797,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 28\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 29\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -1098,6 +1121,16 @@ const STEPS = [
   const S9 = () => p9.evaluate(() => JSON.parse(localStorage.getItem('armorx-inv-v1')));
   expect('custom order in the list: customer order number and its sizes', /Custom #6128/.test(await p9.textContent('.wo-tbl')));
   await p9.click('[data-wo-open="C6128"]'); await p9.click('#woPrAll');
+  // owner 23 Dec 2026: one Print button; doors and windows in one order first ask Both, Doors or Windows
+  const pk9 = await p9.$$eval('#kindAsk [data-pk]', (b) => b.map((x) => x.textContent));
+  expect('Print on an order with door and window nets asks Both, Doors or Windows (with counts), nothing printed yet', pk9.length === 4 && /Both3 labels/.test(pk9[0]) && /Doors1 door label/.test(pk9[1]) && /Windows2 window labels/.test(pk9[2]) && !(await p9.$$('#print-area .lbl-cus')).length);
+  await p9.click('#kindAsk [data-pk="door"]');
+  const dl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
+  expect('Doors prints only the door label', dl9.length === 1 && /DOOR NET/.test(dl9[0]) && !(await p9.$('#kindAsk')));
+  await p9.click('#woPrAll'); await p9.click('#kindAsk [data-pk="win"]');
+  const wl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
+  expect('Windows prints only the 2 window labels, in their usual order', wl9.length === 2 && wl9.every((t) => /CUSTOM WINDOW NET/.test(t)) && /1[/]3/.test(wl9[0]) && /2[/]3/.test(wl9[1]));
+  await p9.click('#woPrAll'); await p9.click('#kindAsk [data-pk="both"]');
   expect('custom labels print straight on the Small roll (no Large)', !(await p9.$('#lblAsk')) && (await p9.getAttribute('#print-area', 'class')) === 'lbl-S');
   const cl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => ({ t: e.textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path'), fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 })));
   expect('3 custom labels: title, order number, net number, size with unit, colour, ship date, velcro for windows', cl9.length === 3 && /CUSTOM WINDOW NET/.test(cl9[0].t) && /#6128/.test(cl9[0].t) && /1\/3/.test(cl9[0].t) && /H 116 × W 112 CM · GREY/.test(cl9[0].t) && /3 Dec/.test(cl9[0].t) && !/031226/.test(cl9[0].t) && !/Ship|Velcro/.test(cl9[0].t) && /4690/.test(cl9[0].t) && cl9.every((x) => x.bars));
@@ -1130,7 +1163,7 @@ const STEPS = [
   await p9.click('[data-wo-open="CW001"]');
   const cwRows = await p9.$$eval('.wo-nets tbody tr td:first-child code', (l) => l.map((e) => e.textContent));
   expect('CW001 nets show their customer order and net number', cwRows.join('|') === '#6200 · net 1/2|#6200 · net 2/2|#6201 · net 1/1|403-1111111-2222222 · net 1/1');
-  await p9.click('#woPrAll');
+  await p9.click('#woPrAll'); if (await p9.$('#kindAsk')) await p9.click('#kindAsk [data-pk="both"]');
   const cw9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
   expect('CW001 prints 4 labels, each with its own order number and net number (a replacement says R1)', cw9.length === 4 && /#6200/.test(cw9[0]) && /1\/2/.test(cw9[0]) && /#6201/.test(cw9[2]) && /ROYAL DOOR NET/.test(cw9[2]) && /R1/.test(cw9[3]) && /1\/1/.test(cw9[3]) && /4 Dec/.test(cw9[3]));
   // the blank label at the end (pilot 2 Dec 2026: 12 labels gave 13): on paper only the labels take space
@@ -1158,7 +1191,7 @@ const STEPS = [
   expect('a customer order with no net left leaves CW001', w9.wo.orders.CW001.qty === 2 && w9.wo.orders.CW001.custom.subs.length === 2 && /2 customer orders/.test(await p9.textContent('.wo-tbl')));
   expect('CW pages fit the phone', (await p9.evaluate(() => document.documentElement.scrollWidth)) <= 390);
   // version 20: a changed custom order: the label says CH1 with the same net number; the old label says which label to use
-  await p9.click('.wo-idl[data-wo-open="CW002"]'); await p9.click('#woPrAll');
+  await p9.click('.wo-idl[data-wo-open="CW002"]'); await p9.click('#woPrAll'); if (await p9.$('#kindAsk')) await p9.click('#kindAsk [data-pk="both"]');
   const ch9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
   expect('a changed net prints with CH1, its own net number 1/1 and the new ship date', ch9.length === 1 && /CH1/.test(ch9[0]) && /1\/1/.test(ch9[0]) && /7 Dec/.test(ch9[0]));
   expect('left-over custom nets are listed for managers with where they sit', /LO001[\s\S]*AL-C1-R1/.test(await p9.textContent('.lo-card')));
@@ -1169,7 +1202,7 @@ const STEPS = [
   expect('the CH1 label scans as that net', /#6300 · net 1\/1/.test(await p9.textContent('.wo-code')));
   await p9.evaluate(() => { location.hash = 'orders'; }); await p9.waitForSelector('#woTabs');
   // team 6 Dec 2026: the date and the roll size were cut off at the label edges: on paper they sit at least 2 mm in from the sides
-  await p9.click('.wo-idl[data-wo-open="CW001"]'); await p9.click('#woPrAll');
+  await p9.click('.wo-idl[data-wo-open="CW001"]'); await p9.click('#woPrAll'); if (await p9.$('#kindAsk')) await p9.click('#kindAsk [data-pk="both"]');
   await p9.emulateMedia({ media: 'print' });
   const edge9 = await p9.evaluate(() => { const mm = 96 / 25.4; return [...document.querySelectorAll('#print-area .lbl-cus')].map((l) => { const b = l.getBoundingClientRect(); return [...l.querySelectorAll('.cl-date,.cl-vel')].map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.left - b.left, b.right - r.right, b.bottom - r.bottom) / mm; }); }).flat(); });
   await p9.emulateMedia({ media: 'screen' });
@@ -1227,7 +1260,7 @@ const STEPS = [
   expect('pure black and white, with black on the label', pg.every((x) => { let blk = 0; for (const b of x.bits) blk += 8 - b.toString(2).split('1').length + 1; return blk > 2000; }));
   expect('the order counts as printed (no print dialog opened)', (await pp.evaluate(() => window.__printed)) === 0 && !(await pp.$('.wo-wait')));
   // custom labels: Small, the customer order number + net number scans
-  await pp.click('[data-wo-open="C6128"]'); await pp.click('#woPrAll'); await pp.waitForSelector('#pdfAsk');
+  await pp.click('[data-wo-open="C6128"]'); await pp.click('#woPrAll'); await pp.click('#kindAsk [data-pk="both"]'); await pp.waitForSelector('#pdfAsk');
   pdf = await pdfOf('[data-pdf="pdf"]'); pg = pages(pdf.buf);
   const cc = []; for (const x of pg) cc.push(await decode(x, 2));
   expect('custom labels as PDF: Small pages, each barcode scans (' + cc.join(', ') + ')', pg.length >= 1 && pg.every((x) => Math.abs(x.w - 142.58) < 0.1) && cc.every((c) => /^\d+$/.test(c)));
@@ -1375,6 +1408,17 @@ const STEPS = [
   const rk = async () => pl.evaluate(() => ({ w: document.documentElement.scrollWidth, n: document.querySelectorAll('#app .bx').length }));
   const nb = {};
   for (const t of ['Door', 'Window', 'Exhaust', 'All']) { await pl.selectOption('#rType', t); await pl.waitForTimeout(250); nb[t] = await rk(); }
+  // owner 23 Dec 2026: sizes show the way the Amazon SKU writes them (MQ-3x2.5-BK = 3x2.5 ft, MQ-30x25-BK = 30x25, MQ-90x120-BK = 90x120)
+  await pl.selectOption('#rType', 'Window'); await pl.waitForTimeout(250);
+  const gl = await pl.evaluate(() => [document.querySelector('[data-b="GL-C2-R3"]').textContent, document.querySelector('#side-FL').textContent, document.querySelector('[data-b="IR-C1-R3"]').textContent]);
+  await pl.selectOption('#rType', 'Exhaust'); await pl.waitForTimeout(250);
+  const of3 = await pl.evaluate(() => document.querySelector('[data-b="OF-C3-R3"]').textContent);
+  expect('Rack map: sizes as the Amazon SKU writes them: GL-C2 3x2.5 ft, side FL ends at 6x2 ft, OF-C3 30x25; 90x120 stays as it is', /^3x2\.5 ft/.test(gl[0]) && /6x2 ft/.test(gl[1]) && !/2x6 ft/.test(gl[1]) && /^90x120/.test(gl[2]) && /^30x25/.test(of3), JSON.stringify(gl) + ' ' + of3);
+  await pl.selectOption('#rType', 'Window'); await pl.waitForTimeout(200); await pl.fill('#rq', '2.5 3'); await pl.waitForTimeout(250);
+  expect('Rack map: typing 2.5 3 (or 3 2.5) still finds 3x2.5 ft', !!(await pl.$('.bx.hl[data-b="GL-C2-R3"]')));
+  await pl.fill('#rq', '3 2.5'); await pl.waitForTimeout(250);
+  expect('Rack map: ... the other way round too', !!(await pl.$('.bx.hl[data-b="GL-C2-R3"]')));
+  await pl.fill('#rq', '');
   expect('Rack map: Doors 240 boxes, Windows and Exhaust their own, All = every box; nothing scrolls sideways', nb.Door.n === 240 && nb.Window.n > 400 && nb.Exhaust.n >= 180 && nb.All.n === nb.Door.n + nb.Window.n + nb.Exhaust.n && Object.values(nb).every((x) => x.w <= 1280));
   await pl.selectOption('#rType', 'All'); await pl.click('[data-z="-1"]'); await pl.click('[data-z="-1"]'); await pl.waitForTimeout(200);
   expect('Rack map: zoom out to the floor plan, one tile per side (8 door + 20 window + 6 inside)', (await pl.$$('.fp-t')).length === 34);

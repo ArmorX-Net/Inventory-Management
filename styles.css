@@ -909,6 +909,11 @@ td.wrap,th.wrap{white-space:normal}
 .amz-p-make{background:var(--soft-warn);border-color:var(--warn)}
 .amz-p-stock,.amz-p-feet{background:var(--soft-ok);border-color:var(--ok)}
 .amz-pad{padding:8px 10px;border-radius:8px;margin:6px 0}
+/* an Amazon parcel that changed after its sticker was printed (owner 23 Dec 2026): managers, on the Amazon page and the Dashboard */
+.amz-chg h3{margin:0 0 6px}
+.amz-chg-r{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.amz-chg-r>div{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.dash-amz{display:block;color:inherit;text-decoration:none;margin-bottom:10px}
 @media (prefers-reduced-motion:reduce){.amz-job,.amz-bar i{transition:none}.amz-job:hover{transform:none}}
 /* New look (owner 20 Dec 2026): each person switches it on in Help. Same data, Amazon-style steps, fewer taps. */
 .nl-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;text-align:left;gap:6px 12px}
