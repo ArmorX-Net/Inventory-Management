@@ -85,8 +85,17 @@ def main(path, skus):
     sl = sku_list(skus)
     for n in nets.values():
         n['skus'] = ', '.join(sorted(set(sk for d, c, sk in sl if d == n['size'] and c == COL[n['color']])))
-    tops = top_sizes(sl, set(order))
     rank = lambda d: (lambda m: (float(m.group(1)) * (30 if m.group(3) else 1), float(m.group(2)) * (30 if m.group(3) else 1), 1 if m.group(3) else 0))(re.match(r'^([\d.]+)x([\d.]+)( ft)?$', d))
+    tops = top_sizes(sl, set(order))
+    # sizes shown the way the Amazon SKU writes them (owner 23 Dec 2026): MQ-3x2.5-BK shows as "3x2.5 ft", MQ-30x35-BK as "30x35".
+    # The app keeps its own key small number first (ids, search, size order); only sizes whose SKU puts the bigger number first are listed.
+    written = {}
+    for d, _c, sk in sl:
+        m = re.match(r'^MQ-([\d.]+)x([\d.]+)-', sk)
+        w = '%gx%g' % (float(m.group(1)), float(m.group(2))) + (' ft' if d.endswith(' ft') else '')
+        if written.setdefault(d, w) != w:
+            raise ValueError('two SKU spellings for ' + d + ': ' + written[d] + ' / ' + w)
+    sku_sizes = dict((d, w) for d, w in sorted(written.items(), key=lambda x: rank(x[0])) if w != d)
     tops = sorted(tops, key=rank)
     sides = INSIDE + OUTSIDE
     for s in sides:
@@ -108,8 +117,10 @@ def main(path, skus):
           'window.WINDOW_SIDE_RANGES=' + json.dumps(ranges, separators=(',', ':')) + ';',
           'window.WINDOW_SIZE_ORDER=' + json.dumps(order, separators=(',', ':')) + ';',
           '// window sizes in the SKU list that are not on the racks (made to order): kept only on top of the racks when there are any',
-          'window.WINDOW_TOP_SIZES=' + json.dumps(tops, separators=(',', ':')) + ';']
-    sys.stdout.write('%d nets, %d boxes, %d returns boxes, %d sizes on racks, %d sizes top only\n' % (len(out), len(boxes), len(returns), len(order), len(tops)))
+          'window.WINDOW_TOP_SIZES=' + json.dumps(tops, separators=(',', ':')) + ';',
+          '// sizes whose Amazon SKU puts the bigger number first: shown that way on every screen and label (owner 23 Dec 2026)',
+          'window.WINDOW_SKU_SIZES=' + json.dumps(sku_sizes, separators=(',', ':')) + ';']
+    sys.stdout.write('%d nets, %d boxes, %d returns boxes, %d sizes on racks, %d sizes top only, %d sizes written bigger first\n' % (len(out), len(boxes), len(returns), len(order), len(tops), len(sku_sizes)))
     with open('data/windownets.js', 'w') as f:
         f.write('\n'.join(js) + '\n')
 

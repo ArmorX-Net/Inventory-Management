@@ -201,6 +201,53 @@
       return out;
     }
 
+    // ---- a sticker printed, then the order changed (owner 23 Dec 2026, Code.gs v29) ----
+    // Every printed sticker is kept (AMZPRINT: tracking, order and the text the app made). When the order sheet or the Amazon file now gives
+    // another text, or the order has a new tracking ID, managers see the parcel and print that one sticker again.
+    function printedBy() { // the last printed sticker per tracking ID: the sheet, plus prints on this phone not sent yet
+      var by = {};
+      ((D() && D().printed) || []).concat(S().amzPrinted || []).forEach(function (x) { var k = norm(x.trk); if (k && (!by[k] || by[k].t < x.t)) by[k] = x; });
+      return by;
+    }
+    function recordPrint(list) { // pack entries or parcels that were just printed
+      var s = S(); s.amzPrinted = (s.amzPrinted || []).filter(function (x) { return Date.now() - new Date(x.t).getTime() < 4 * 864e5; });
+      list.forEach(function (e) {
+        var p = e.trk && findParcel(e.trk); if (!p) return;
+        var ev = { id: L.newId(), type: 'AMZPRINT', trk: p.trk, order: p.order, auto: stickerLines(p).join('\n'), t: L.now() };
+        s.amzPrinted.push({ id: ev.id, trk: ev.trk, order: ev.order, auto: ev.auto, t: ev.t }); if (!L.sheetOn() || (s.sheetV || 0) >= 29) L.queue(ev); // an older sheet script would refuse it
+      });
+      L.save();
+    }
+    function changed() {
+      if (!D()) return [];
+      var by = printedBy(), ps = parcels(), handed = {}, out = [], inFile = {}, gone = {};
+      handList().forEach(function (x) { handed[norm(x.trk)] = 1; });
+      ((D() && D().hand) || []).concat((S().amzHand || []).filter(function (x) { return !x.undone; })).forEach(function (x) { gone[norm(x.trk)] = 1; }); // handed over on any day: that parcel left, it is not a new label
+      ps.forEach(function (p) { inFile[norm(p.trk)] = 1; });
+      ps.forEach(function (p) {
+        if (handed[norm(p.trk)]) return;
+        var rec = by[norm(p.trk)];
+        if (rec) { var now = stickerLines(p).join('\n'); if (now !== rec.auto) out.push({ kind: 'sticker', p: p, was: rec.auto, now: now }); return; }
+        var old = Object.keys(by).map(function (k) { return by[k]; }).filter(function (x) { return x.order === p.order && !inFile[norm(x.trk)] && !gone[norm(x.trk)]; })[0];
+        if (old) out.push({ kind: 'label', p: p, oldTrk: old.trk });
+      });
+      return out;
+    }
+    function changedCard() { // managers only
+      if (!L.can('Manager')) return '';
+      var c = changed(); if (!c.length) return '';
+      return '<section class="card amz-warn amz-chg" role="status"><h3>' + c.length + ' parcel' + (c.length > 1 ? 's' : '') + ' changed after the sticker was printed</h3>' + c.map(function (x) {
+        return '<div class="amz-chg-r"><div><b>' + esc(x.p.order) + '</b> · ' + esc(x.p.trk) + '<div class="small">' + (x.kind === 'label' ? 'New shipping label: the sticker was printed for ' + esc(x.oldTrk) + '.'
+          : 'The order changed. Sticker said: ' + esc(x.was.split('\n').join(' · ') || 'nothing') + '. Now: <b>' + esc(x.now.split('\n').join(' · ')) + '</b>.') + '</div></div>' +
+          '<button type="button" class="btn primary" data-amz-re="' + esc(x.p.trk) + '">Print new sticker</button></div>';
+      }).join('') + '<div class="small">Swap the sticker on that parcel, and the nets inside if they changed. The line goes once the new sticker is printed.</div></section>';
+    }
+    function printOne(e) { // one parcel's sticker again, from the order sheet as it is now (an edited sticker keeps its edit)
+      var p = e && e.trk && findParcel(e.trk); if (!p) return;
+      L.printNow(stickers([e.order ? e : { trk: p.trk, order: p.order, no: p.no, of: p.of }]), 'S'); recordPrint([p]); paint();
+    }
+    function bindReprint() { document.querySelectorAll('[data-amz-re]').forEach(function (b) { b.onclick = function () { printOne({ trk: b.dataset.amzRe }); }; }); }
+
     // ---------- page ----------
     function view() {
       if (!D() && L.sheetOn() && !A.loaded) { A.loaded = true; L.h('<h2>Amazon orders</h2><div class="card small">Loading Amazon data…</div>'); load().then(function () { if (onPage()) paint(); }); return; }
@@ -217,9 +264,10 @@
       L.h('<div class="amz-head">' + (A.tab !== 'home' ? '<button type="button" class="linkbtn amz-back" id="amzBack">← All jobs</button>' : '') +
         '<h2>' + esc(title) + (d.trial || !L.sheetOn() ? ' <span class="tag amz-trial">TRIAL · only you</span>' : '') + '</h2></div>' +
         (A.msg ? '<div class="note small amz-msg' + (A.bad ? ' amz-msg-bad' : '') + '" id="amzMsg" role="status">' + esc(A.msg) + '</div>' : '') +
-        '<div id="amzBody"></div><input type="file" id="amzFile" accept=".txt,.tsv,.csv,text/plain" hidden>');
+        (A.tab !== 'set' ? changedCard() : '') + '<div id="amzBody"></div><input type="file" id="amzFile" accept=".txt,.tsv,.csv,text/plain" hidden>');
       var bk = el('amzBack'); if (bk) bk.onclick = function () { go('home'); };
       ({ home: paintHome, pack: paintPack, hand: paintHand, make: paintMake, data: paintData, set: paintSet })[A.tab]();
+      bindReprint();
       bindFiles();
     }
     function body(html) { var b = el('amzBody'); if (b) b.innerHTML = html; return b; }
@@ -262,7 +310,7 @@
           (P.list.length ? '<table class="amz-list"><thead><tr><th>#</th><th>Tracking · order</th><th>Sticker · where the nets are</th><th></th></tr></thead><tbody>' + P.list.map(function (e, i) {
             var p = e.bad ? null : findParcel(e.trk), lines = e.bad ? [] : stickerText(e);
             return '<tr class="' + (e.bad ? 'amz-bad' : '') + '"><td>' + (i + 1) + '</td><td><b>' + esc(e.trk || e.code) + '</b><br><span class="small">' + esc(e.bad ? 'Not in the Waiting for pickup file: load a newer file, or check the label' : e.order + (e.of > 1 ? ' · parcel ' + e.no + ' of ' + e.of : '')) + '</span></td>' +
-              '<td class="small">' + (A.edit === i ? '<textarea id="amzEd" rows="4">' + esc(lines.join('\n')) + '</textarea><button type="button" class="btn" id="amzEdOk">Save</button>' : lines.map(esc).join('<br>') + (mg && !e.bad ? ' <button type="button" class="linkbtn" data-amz-ed="' + i + '">Edit</button>' : '')) + (e.text ? '<br><i>edited</i>' : '') + (p ? '<div class="muted">' + esc(where(p)) + '</div>' + (mg && fitCheck(p) ? '<div class="amz-badt">' + esc(fitCheck(p)) + '</div>' : '') : '') + '</td><td><button type="button" class="pop-x" data-amz-x="' + i + '" aria-label="Remove">✕</button></td></tr>';
+              '<td class="small">' + (A.edit === i ? '<textarea id="amzEd" rows="4">' + esc(lines.join('\n')) + '</textarea><button type="button" class="btn" id="amzEdOk">Save</button>' : lines.map(esc).join('<br>') + (mg && !e.bad ? ' <button type="button" class="linkbtn" data-amz-ed="' + i + '">Edit</button>' : '') + (!e.bad ? ' <button type="button" class="linkbtn" data-amz-one="' + i + '">Print again</button>' : '')) + (e.text ? '<br><i>edited</i>' : '') + (p ? '<div class="muted">' + esc(where(p)) + '</div>' + (mg && fitCheck(p) ? '<div class="amz-badt">' + esc(fitCheck(p)) + '</div>' : '') : '') + '</td><td><button type="button" class="pop-x" data-amz-x="' + i + '" aria-label="Remove">✕</button></td></tr>';
           }).join('') + '</tbody></table>' : '<div class="small muted">Nothing scanned yet. Start with the first label that came out of the printer.</div>')) +
         step(3, printed, 'Print the stickers', 'AMZPRINT', (printed ? party('All ' + stk + ' sticker' + (stk === 1 ? '' : 's') + ' printed. Stick them on in the same order.', '<div class="row"><button type="button" class="btn" id="amzNew">Start a new batch</button></div>') : '') +
           '<div class="amz-count"><b>' + ok.length + '</b> scanned = <b>' + stk + '</b> sticker' + (stk === 1 ? '' : 's') + '</div>' +
@@ -273,7 +321,8 @@
       document.querySelectorAll('[data-amz-x]').forEach(function (b) { b.onclick = function () { P.list.splice(Number(b.dataset.amzX), 1); A.edit = null; L.save(); paint(); }; });
       document.querySelectorAll('[data-amz-ed]').forEach(function (b) { b.onclick = function () { A.edit = Number(b.dataset.amzEd); paint(); }; });
       var eo = el('amzEdOk'); if (eo) eo.onclick = function () { P.list[A.edit].text = el('amzEd').value.trim(); A.edit = null; L.save(); paint(); };
-      el('amzPrint').onclick = function () { if (!ok.length) return; L.printNow(stickers(ok), 'S'); P.printed = { n: stk, len: P.list.length, t: L.now() }; L.save(); paint(); };
+      el('amzPrint').onclick = function () { if (!ok.length) return; L.printNow(stickers(ok), 'S'); P.printed = { n: stk, len: P.list.length, t: L.now() }; recordPrint(ok); paint(); };
+      document.querySelectorAll('[data-amz-one]').forEach(function (b) { b.onclick = function () { printOne(P.list[Number(b.dataset.amzOne)]); }; });
       el('amzA4').onclick = function () { packSheet(ok); };
       var nw = el('amzNew'); if (nw) nw.onclick = function () { P.list = []; P.printed = null; L.save(); paint(); };
       el('amzClr').onclick = function () {
@@ -285,7 +334,11 @@
       var P = pack(), c = norm(code); if (!c) return;
       var at = P.list.map(function (e) { return norm(e.trk || e.code); }).indexOf(c), p = findParcel(c);
       if (p) at = P.list.map(function (e) { return e.trk; }).indexOf(p.trk);
-      if (at >= 0) { L.beep(false); paint(); fb('Already scanned (#' + (at + 1) + '). Not added again.', true); return; }
+      if (at >= 0) { // already in this batch: offer that one sticker again (the order may have changed since)
+        L.beep(false); paint(); fb('Already scanned (#' + (at + 1) + '). Not added again. <button type="button" class="linkbtn" id="amzOneAgain">Print this sticker again</button>', true);
+        var ag = el('amzOneAgain'), e0 = P.list[at]; if (ag) ag.onclick = function () { printOne(e0); };
+        return;
+      }
       if (!p) { P.list.push({ code: c, bad: true, t: L.now() }); L.beep(false); L.save(); paint(); fb(esc(c) + ' is not in the Waiting for pickup file. Load a newer file (step 1), or check the label.', true); return; }
       P.list.push({ trk: p.trk, order: p.order, no: p.no, of: p.of, t: L.now() }); L.beep(true); L.save(); paint();
       fb('#' + P.list.length + ' ' + esc(p.trk) + ' · ' + esc(p.order), false);
@@ -485,6 +538,6 @@
       document.querySelectorAll('[data-amz-roff]').forEach(function (b) { b.onclick = function () { act({ action: 'amzright', id: b.dataset.amzRoff, on: false }, function () { return 'Taken back.'; }); }; });
     }
 
-    return { view: view, parseFile: parseFile, stickerLines: stickerLines, fitCheck: fitCheck, plan: plan };
+    return { view: view, parseFile: parseFile, stickerLines: stickerLines, fitCheck: fitCheck, plan: plan, changed: function () { return L.can('Manager') ? changed() : []; }, refresh: function () { return load(true); } };
   };
 })();

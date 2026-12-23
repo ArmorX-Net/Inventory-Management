@@ -77,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 28 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 29 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -135,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 28', state().v === 28);
+expect('doGet says version 29', state().v === 29);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -364,7 +364,9 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
 {
   const WK = login('EMP-07', '5555').token;
   const as = (tok, events) => call({ t: tok, station: 'Test', events });
-  const at = (min) => new Date(Date.UTC(2026, 10, 23, 4, 0) + min * 60000).toISOString(); // 23 Nov 2026, 09:30 in India
+  // two days ago, 09:30 in India: a fixed date ran out once done orders older than 30 days stopped being read (23 Dec 2026)
+  const B0 = new Date(Date.now() - 2 * 864e5), T0 = Date.UTC(B0.getUTCFullYear(), B0.getUTCMonth(), B0.getUTCDate(), 4, 0), DAY0 = new Date(T0).toISOString().slice(0, 10), MON0 = DAY0.slice(0, 7);
+  const at = (min) => new Date(T0 + min * 60000).toISOString();
   const nets = () => sheets['WO nets'].data.slice(1).filter((x) => x[0]);
   const netRow = (code) => nets().find((x) => x[0] === code);
   const WN = 'DN-210x120-BK', WB = 'DN-210x120-BK';
@@ -394,7 +396,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(T.token, [{ id: 'rt4', type: 'WORIGHT', badge: 'EMP-07', on: true, days: 182, t: at(0) }]);
   expect('v28: given for 6 months: until 181 days from today', get(T.token).wo.rights.untilIds['EMP-07'] === dk(181));
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 28 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 29 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -407,7 +409,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(WK, [{ id: 'w-d1', type: 'WOSTEP', code: C1, act: 'DONE', from: [0, 'recv'], t: at(12) }]);
   expect('Cutting done: the net waits for Stitch base, 12 minutes counted for the cutter', !r.refused.length && netRow(C1)[4] === 1 && netRow(C1)[5] === 'wait' && netRow(C1)[12] === 'EMP-07' && sheets.Production.data.find((x) => x[0] === 'w-d1')[9] === 12);
   const d1 = get(T.token).wo.daily.find((x) => x.who === 'EMP-07' && x.step === 'Cutting');
-  expect('Production daily: 1 received, 1 done, 12 minutes for that person at Cutting today', d1 && d1.recv === 1 && d1.done === 1 && d1.min === 12 && d1.timed === 1 && d1.day === '2026-11-23');
+  expect('Production daily: 1 received, 1 done, 12 minutes for that person at Cutting today', d1 && d1.recv === 1 && d1.done === 1 && d1.min === 12 && d1.timed === 1 && d1.day === DAY0);
   r = as(T.token, [{ id: 'rp1', type: 'WOREPRINT', code: C2, label: 2, t: at(13) }]);
   expect('reprint a lost label: the net now has label 2', !r.refused.length && netRow(C2)[9] === 2);
   r = as(WK, [{ id: 'w-old', type: 'WOSTEP', code: C2, act: 'RECV', from: [0, 'wait'], t: at(14) }, { id: 'w-new', type: 'WOSTEP', code: C2 + '-R2', act: 'RECV', from: [0, 'wait'], t: at(14) }]);
@@ -453,7 +455,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('a rejected net brought back opens the order again', o1.state === 'open' && o1.rejected === 0 && netRow(C3)[5] === 'wait');
   r = as(T.token, [{ id: 'm-due', type: 'WODUE', order: 'WOMQD002', due: at(90), t: at(66) }]);
   expect('manager sets a due time', !r.refused.length && get(T.token).wo.orders.find((o) => o.id === 'WOMQD002').due === at(90));
-  const mo = JSON.parse(ctx.doGet({ parameter: { t: T.token, prod: '2026-11' } }).text), mw = JSON.parse(ctx.doGet({ parameter: { t: WK, prod: '2026-11' } }).text);
+  const mo = JSON.parse(ctx.doGet({ parameter: { t: T.token, prod: MON0 } }).text), mw = JSON.parse(ctx.doGet({ parameter: { t: WK, prod: MON0 } }).text);
   expect('monthly download: managers get the month per person and step, workers do not', mo.ok && mo.daily.some((x) => x.who === 'EMP-07' && x.step === 'Cutting') && !mw.ok);
   // finished long ago: the net rows move to "WO nets done" at night, Production keeps every scan
   as(T.token, [{ id: 'm-rj', type: 'WOSET', codes: [C3], step: 0, status: 'rejected', reason: 'Torn', t: at(67) }]);
@@ -933,6 +935,10 @@ expect('reset can be repeated: back to zero again, new snapshot of the 2 rows', 
   expect('v23 live: hand over ships the ready nets of that order', !r.refused.length && nrow('17100000010000001001')[5] === 'shipped' && nrow('17100000010000001002')[5] === 'shipped' && /17100000010000001001/.test(sheets['Amazon hand over'].data.find((x) => x[0] === 'hand-l')[7]));
   r = call({ t: MG, events: [{ id: 'hand-u', type: 'AMZUNHAND', undoes: 'hand-l', t: new Date().toISOString() }] });
   expect('v23 live: undo of a hand over puts the nets back to ready', !r.refused.length && nrow('17100000010000001001')[5] === 'ready' && !!sheets['Amazon hand over'].data.find((x) => x[0] === 'hand-l')[8] && amzGet(MG).hand.length === 0);
+  r = call({ t: MG, events: [{ id: 'prt-1', type: 'AMZPRINT', trk: '362000000001', order: '171-0000001-0000001', auto: 'MQ-90x120-BK - Qty - 1', t: new Date().toISOString() }, { id: 'prt-1', type: 'AMZPRINT', trk: '362000000001', order: '171-0000001-0000001', auto: 'x' }] });
+  const prt = amzGet(MG).printed;
+  expect('v29: a printed packing sticker is kept once (tracking text, sticker text) and read back; no stock or scan log line', !r.refused.length && sheets['Amazon printed'].data.filter((x) => x[0] === 'prt-1').length === 1 && prt.length === 1 && prt[0].trk === '362000000001' && prt[0].auto === 'MQ-90x120-BK - Qty - 1' && !sheets.Scans.data.some((x) => x[0] === 'prt-1'));
+  expect('v29: a printed sticker needs a tracking ID', call({ t: MG, events: [{ id: 'prt-2', type: 'AMZPRINT', trk: '', order: 'x' }] }).refused.length === 1);
   expect('v23: a wrong feed report name or rows that are not a list are refused', !call({ action: 'amazonFeed', key, report: 'ORDERS', rows: [] }).ok && !call({ action: 'amazonFeed', key, report: 'UNSHIPPED', rows: 'x' }).ok);
   r = call({ action: 'amazonFeedFailed', key, report: 'UNSHIPPED', why: 'throttled' });
   expect('v23: the PC reports a failure and the app shows it', r.ok && amzGet(MG).state.fail.why === 'throttled');

@@ -33,6 +33,11 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   var WIN_COL = { BK: 'Black', GR: 'Grey', CR: 'Cream', WH: 'White', YW: 'Yellow' }, WIN_CODE = { Black: 'BK', Grey: 'GR', Cream: 'CR', White: 'WH', Yellow: 'YW' };
   var WIN_COLORS = ['Black', 'Grey', 'Cream', 'White'];
   function winSizeText(a, b, feet) { var lo = Math.min(a, b), hi = Math.max(a, b); return lo + 'x' + hi + (feet ? ' ft' : ''); }
+  // a size as the team says it (owner 23 Dec 2026): exactly as the Amazon SKU writes it (MQ-3x2.5-BK = 3x2.5 ft, MQ-30x35-BK = 30x35).
+  // The app's own key stays small number first (ids, search, size order); only the screens and labels use this.
+  var WIN_SKU = window.WINDOW_SKU_SIZES || {};
+  function szText(s) { return WIN_SKU[s] || s; }
+  function rngOf(side) { return (SIDE_RNG[side] || ['', '']).map(szText); } // a rack side's size range, as shown
   function winId(size, color) { return 'WN-' + size.replace(' ft', 'FT') + '-' + WIN_CODE[color]; }
   // a window size that is not on the racks (made to order): its nets live only on top of the racks, above the side that covers the size.
   // Made the first time one is stocked (or seen in the sheet), so any real size still works without listing 500 sizes.
@@ -160,7 +165,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     S.use = { day: useDay(), c: {}, n: 0, at: Date.now() };
     if (sheetOn() && (S.sheetV || 0) >= USE_V) queue({ type: 'USAGE', day: u.day, counts: u.c });
   }
-  function netLabel(n) { return n.size + ' ' + n.color; }
+  function netLabel(n) { return szText(n.size) + ' ' + n.color; }
   function newBatch(id, qty, by, t) {
     S.seq += 1;
     var wo = 'WO-' + String(S.seq).padStart(4, '0');
@@ -249,7 +254,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function boxLabel(code) {
     var bx = BOXES[code], list = netsAt(code), n = list[0], el = document.createElement('div'), bin = bx && bx.kind === 'bin', bk = bx && bx.role === 'backup';
     el.className = 'lbl lbl-loc' + (bk ? ' backup' : '');
-    el.innerHTML = '<div class="ll-net"><span class="ll-size">' + esc(n ? n.size.replace('x', '×') : 'free') + '</span> <span class="ll-col">' + esc(bin ? 'BK | BR | GR' : (n ? n.color.toUpperCase() : '')) + '</span></div>' +
+    el.innerHTML = '<div class="ll-net"><span class="ll-size">' + esc(n ? szText(n.size).replace('x', '×') : 'free') + '</span> <span class="ll-col">' + esc(bin ? 'BK | BR | GR' : (n ? n.color.toUpperCase() : '')) + '</span></div>' +
       '<svg class="bc"></svg><div class="ll-code"><span>' + esc(code) + '</span><span class="role">' + (bk ? 'BACKUP' : 'PICK') + '</span></div>';
     barcode(el.querySelector('.bc'), code, null, '8.5mm');
     return el;
@@ -268,13 +273,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     return el;
   }
   function topSideLabel(side) { // window stock on top of the racks sits above the side whose sign covers its size; the barcode is TOP
-    var rg = SIDE_RNG[side] || ['', ''], el = document.createElement('div'); el.className = 'lbl lbl-cmd';
+    var rg = rngOf(side), el = document.createElement('div'); el.className = 'lbl lbl-cmd';
     el.innerHTML = '<div class="mono" style="font-size:6.5pt">ARMORX · TOP OF THE RACKS</div><div class="nm">TOP above ' + esc(side) + '</div><div class="mono" style="font-size:6.5pt;text-align:center">' + esc(rg[0].replace('x', '×') + ' to ' + rg[1].replace('x', '×')) + '</div><svg class="bc"></svg>';
     barcode(el.querySelector('.bc'), FLOOR2, null, '8mm');
     return el;
   }
   function sideSign(side, big) { // rack side sign: big side code + size range, 3 per A4 page (or one per A4 landscape when big), cut and laminate
-    var rg = SIDE_RNG[side] || ['', ''], el = document.createElement('div'), win = sideType(side) !== 'Door'; el.className = 'sign' + (big ? ' big' : '') + (win ? ' win' : '');
+    var rg = rngOf(side), el = document.createElement('div'), win = sideType(side) !== 'Door'; el.className = 'sign' + (big ? ' big' : '') + (win ? ' win' : '');
     el.innerHTML = '<div class="sg-side' + (/R$/.test(side) ? ' r' : '') + '">' + esc(side) + '</div><div class="sg-body"><div class="sg-rng"><div>' + esc(rg[0].replace('x', '×')) + ' <span>to</span></div><div>' + esc(rg[1].replace('x', '×')) + '</div></div>' +
       (side === 'AR' ? '<div class="sg-star">★ 210×100: C1–C3, pick R3</div>' : '') + '</div>' + (win ? '<div class="sg-rows">' + WIN_ROWS + '</div>' : ''); // window rows: one full-width line under the sign (it never pushes the sizes off the page)
     return el;
@@ -282,7 +287,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // rack layout sheet: one A4 landscape page per rack side, a picture of every box (C1-C6 left to right, R5 on top, R1 = floor)
   var CNAME = { BK: 'Black', BR: 'Brown', GR: 'Grey' };
   function rackSheet(side) {
-    var COLS = window.RACK_COLS || 6, rg = SIDE_RNG[side] || ['', ''], el = document.createElement('div'), win = sideType(side) !== 'Door'; el.className = 'rsheet';
+    var COLS = window.RACK_COLS || 6, rg = rngOf(side), el = document.createElement('div'), win = sideType(side) !== 'Door'; el.className = 'rsheet';
     var t = '<div class="rs-h"><span class="rs-side">' + esc(side) + '</span><span class="rs-rng">' + esc(rg[0].replace('x', '×')) + ' to ' + esc(rg[1].replace('x', '×')) + '</span>' +
       (side === 'AR' ? '<span class="rs-star">★ 210×100: C1–C3, pick from R3</span>' : '') + '</div><table class="rs-t"><thead><tr><th></th>';
     for (var c = 1; c <= COLS; c++) t += '<th>C' + c + '</th>';
@@ -293,7 +298,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         var code = side + '-C' + c2 + '-R' + r, bx = BOXES[code];
         if (!bx) { t += RETURNS[code] ? '<td class="free"><div class="rs-col">RETURNS</div><div class="rs-code">' + esc(code) + '</div></td>' : '<td class="free">free</td>'; continue; }
         var list = netsAt(code), n = list[0];
-        t += '<td class="' + (bx.role === 'backup' ? 'bkp' : '') + '"><div class="rs-sz">' + esc(n.size.replace('x', '×')) + '</div>' +
+        t += '<td class="' + (bx.role === 'backup' ? 'bkp' : '') + '"><div class="rs-sz">' + esc(szText(n.size).replace('x', '×')) + '</div>' +
           (bx.kind === 'bin' ? '<div class="rs-col">3 bins<div class="rs-bins">Black · Brown · Grey</div></div>' : '<div class="rs-col">' + esc(n.color) + '</div>') +
           '<div class="rs-code">' + esc(code) + (bx.role === 'backup' ? ' · <b>BACKUP</b>' : '') + '</div></td>';
       }
@@ -564,7 +569,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (newLook()) { // new look (owner 20 Dec 2026): a clean summary for managers. Four numbers, what is still open, what runs low; the rest folds.
       var late = open.filter(woLate).length;
       h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Today at a glance</h2><div class="row" style="align-items:flex-end">' + typeSelect('dType', 'dashType') + '<a class="btn primary" href="#orders" id="dNewWo">New work order</a></div></div>' +
-        '<div class="grid kpis nl-kpis">' +
+        amzChgNote() + '<div class="grid kpis nl-kpis">' +
         kpi(total.toLocaleString(), typeWord(dt, true) + ' in stock', '') + kpi(out + ' · ' + low, 'Out of stock · low', out ? 'bad' : low ? 'warn' : 'ok') +
         kpi(inProd, 'Nets in production' + (late ? ' · ' + late + ' late' : ''), late ? 'warn' : '') + kpi('+' + inToday + ' · −' + outToday, 'In · out today', '') + '</div>' +
         '<div class="grid2">' + dayEnd() + '<div class="card"><h3>Running low</h3>' + nlLow + '</div></div>' +
@@ -578,7 +583,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       return;
     }
     h('<div class="row" style="justify-content:space-between;align-items:center"><h2>Today at a glance</h2><div class="row" style="align-items:flex-end">' + typeSelect('dType', 'dashType') + checkBtn('chkD') + '<a class="btn primary" href="#orders" id="dNewWo">New work order</a><a class="btn dark dash-scan" href="#scan">Open scan station</a></div></div>' +
-      pickCard() + woWaitNote() +
+      amzChgNote() + pickCard() + woWaitNote() +
       '<div class="grid kpis">' +
       kpi(total.toLocaleString(), typeWord(dt, true) + ' in stock', '') + kpi(out, 'Nets out of stock', out ? 'bad' : 'ok') + kpi(low, 'Below refill level', low ? 'warn' : 'ok') +
       kpi(open.length + ' · ' + inProd, 'Work orders · nets in production', open.some(woLate) ? 'warn' : '') + kpi(inToday, 'In today (rack-in + returns)', '') + kpi(outToday, 'Out today (orders + FBA)', '') + '</div>' +
@@ -628,6 +633,14 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       (rf ? '<a class="nl-job" href="#refill"><b>' + rf + '</b><span>box' + (rf > 1 ? 'es' : '') + ' to refill from the top<small>Refill list</small></span><i>›</i></a>' : '') +
       (!pk && !rf ? '<div class="small nl-jnone">Nothing waiting. Tap IN or OUT.</div>' : '') +
       '<div class="small nl-jme">Your scans today: <b>' + mine + '</b></div></div>';
+  }
+  var amzTry = 0;
+  function amzChgNote() { // managers (owner 23 Dec 2026): Amazon parcels whose order changed after the sticker was printed; read again every few minutes
+    if (!AMZ || !AMZ.changed || !amzOk() || !can('Manager')) return '';
+    var fresh = S.amzData && Date.now() - new Date(S.amzData.at).getTime() < 5 * 60000;
+    if (sheetOn() && !fresh && Date.now() - amzTry > 5 * 60000) { amzTry = Date.now(); AMZ.refresh().then(function (ok) { if (ok && location.hash === '#dashboard' && !userBusy()) viewDashboard(); }); }
+    var c = AMZ.changed(); if (!c.length) return '';
+    return '<a class="card amz-warn dash-amz" href="#amazon"><b>Amazon: ' + c.length + ' parcel' + (c.length > 1 ? 's' : '') + ' changed after the sticker was printed.</b> <span class="small">' + esc(c.slice(0, 3).map(function (x) { return x.p.order; }).join(', ') + (c.length > 3 ? ' …' : '')) + ' · open Amazon orders to print the new sticker</span></a>';
   }
   function dayEnd() { // new look, managers (owner 20 Dec 2026): what is still open before the day ends; each line opens its page
     var picks = allPicks().filter(function (p) { return p.state !== 'done'; }), late = woOpen().filter(woLate), rf = refillLists('All').rows.length;
@@ -1182,7 +1195,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     out.sort(function (x, y) { return (y.exact ? 1 : 0) - (x.exact ? 1 : 0) || (x.made ? 1 : 0) - (y.made ? 1 : 0); });
     return out;
   }
-  function sizeBtnText(x, mixed) { return x.size.replace('x', ' × ') + (x.type !== 'Door' || mixed ? ' · ' + x.type + (x.top ? ', top only' : '') : ''); }
+  function sizeBtnText(x, mixed) { return szText(x.size).replace('x', ' × ') + (x.type !== 'Door' || mixed ? ' · ' + x.type + (x.top ? ', top only' : '') : ''); }
   function boxCap(c, id) { var b = BOXES[c]; return b ? (b.mix ? b.mix[id] : b.cap) : 0; }
   function counted(c, id) { var r = S.shelf[countKey(c, id)]; return r ? Number(r.qty) : 0; } // nets in that box now (put away, picks, box changes)
   // change the number in a box (or TOP) by d, like Code.gs does. onlyIfKnown: a pick from a box with no number yet changes nothing
@@ -1241,8 +1254,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!pa.net) {
       var last = pa.last && BY_ID[pa.last], todoH = nl && paOut() && !pa.size ? pickToDo() : '';
       adj.innerHTML = '<div class="pa">' + bar + (last ? '<button type="button" class="act pa-same" data-pa-net="' + last.id + '">Same net again: ' + esc(netLabel(last)) + '</button>' : '') +
-        (rec.length ? '<div class="pa-step">Your last sizes</div><div class="pa-sizes nl-recent">' + rec.map(function (x) { return '<button type="button" class="act" data-pa-size="' + esc(x.s) + '" data-win="' + (x.w ? 1 : '') + '">' + esc(x.s.replace('x', ' × ')) + (x.w && !/FT$/i.test(x.s) ? ' <small>window</small>' : '') + '</button>'; }).join('') + '</div>' : '') +
-        (pa.size ? '<div class="pa-step">' + esc(pa.size.replace('x', ' × ')) + ' · which color?' + (pa.win ? ' ' + tipBtn('WINCOL') : '') + '</div><div class="pa-cols">' +
+        (rec.length ? '<div class="pa-step">Your last sizes</div><div class="pa-sizes nl-recent">' + rec.map(function (x) { return '<button type="button" class="act" data-pa-size="' + esc(x.s) + '" data-win="' + (x.w ? 1 : '') + '">' + esc(szText(x.s).replace('x', ' × ')) + (x.w && !/FT$/i.test(x.s) ? ' <small>window</small>' : '') + '</button>'; }).join('') + '</div>' : '') +
+        (pa.size ? '<div class="pa-step">' + esc(szText(pa.size).replace('x', ' × ')) + ' · which color?' + (pa.win ? ' ' + tipBtn('WINCOL') : '') + '</div><div class="pa-cols">' +
           (pa.win && !NETS.some(function (n) { return n.size === pa.size && isWin(n) && !n.offRack; }) ? WIN_COLORS.map(function (c) { return '<button type="button" class="act pa-col" data-pa-win="' + esc(winId(pa.size, c)) + '"><span class="sw sw-' + c + '"></span>' + c + '</button>'; }).join('') :
           NETS.filter(function (n) { return n.size === pa.size; }).sort(function (a, b) { return COLORS.indexOf(a.color) - COLORS.indexOf(b.color); }).map(function (n) { return '<button type="button" class="act pa-col" data-pa-net="' + n.id + '"><span class="sw sw-' + n.color + '"></span>' + esc(n.color) + (n.topOnly ? ' <small>(top)</small>' : '') + '</button>'; }).join('')) +
           '</div><button type="button" class="act ghost" data-pa-back="1">Other size</button>'
@@ -1559,7 +1572,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (window.ArmorXCam) window.ArmorXCam.close();
     sess.bc = null; sess.await = 'bcnet'; paint();
     var adj = document.getElementById('adjust'), sizes = Array.from(new Set(NETS.map(function (n) { return n.size; })));
-    adj.innerHTML = '<div class="qtyrow"><label class="f">Size<select id="bcSize">' + sizes.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>' +
+    adj.innerHTML = '<div class="qtyrow"><label class="f">Size<select id="bcSize">' + sizes.map(function (s) { return '<option value="' + esc(s) + '">' + esc(szText(s)) + '</option>'; }).join('') + '</select></label>' +
       COLORS.map(function (c) { return '<button type="button" class="btn colorbtn" data-col="' + c + '"><span class="sw sw-' + c + '"></span>' + c + '</button>'; }).join('') + '</div>';
     fb('<b>Top of racks.</b> Pick the size and tap the color, then count its boxes on top of the racks (door nets: full boxes of ' + TOP_BOX + ' and part boxes; window nets: each box by its count).', 'ok');
     adj.querySelectorAll('[data-col]').forEach(function (b) { b.onclick = function (e) {
@@ -1646,7 +1659,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var counting = false;
     function draw() {
       var q = document.getElementById('q').value.trim().toLowerCase();
-      var stt = typeNow('stockType'), list = walkSorted().filter(function (n) { return typeHas(stt, n) && netVisible(n) && (!n.topOnly || onHand(n.id) > 0 || stockF === 'all' && !n.offRack) && (!q || (n.size + ' ' + n.color + ' ' + n.home + ' ' + (n.skus || '')).toLowerCase().indexOf(q) >= 0) && (counting || stockF === 'all' || (stockF === 'nobox' ? onHand(n.id) - inBoxes(n.id) - topOf(n.id).q > 0 : stockF === 'out' ? status(n) === 'out' : status(n) !== 'ok')); });
+      var stt = typeNow('stockType'), list = walkSorted().filter(function (n) { return typeHas(stt, n) && netVisible(n) && (!n.topOnly || onHand(n.id) > 0 || stockF === 'all' && !n.offRack) && (!q || (n.size + ' ' + szText(n.size) + ' ' + n.color + ' ' + n.home + ' ' + (n.skus || '')).toLowerCase().indexOf(q) >= 0) && (counting || stockF === 'all' || (stockF === 'nobox' ? onHand(n.id) - inBoxes(n.id) - topOf(n.id).q > 0 : stockF === 'out' ? status(n) === 'out' : status(n) !== 'ok')); });
       var sn = document.getElementById('stN'); if (sn) sn.textContent = list.length + ' nets';
       var sells = NETS.some(function (n) { return n.perDay > 0; }); // no sales numbers loaded: the two columns stay hidden
       document.getElementById('th').innerHTML = counting ? '<tr><th>Pick box</th><th>Net</th><th>In system</th><th>Counted in boxes</th><th>Counted on top</th><th>New total</th></tr>'
@@ -1801,7 +1814,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       if (!netVisible(n) || (n.offRack && !onHand(n.id) && !counted(FLOOR2, n.id))) return;
       var nb = Math.max(0, onHand(n.id) - inBoxes(n.id) - counted(FLOOR2, n.id));
       homeOf(n).concat([FLOOR2]).forEach(function (c) {
-        rows.push([n.id, n.size, n.color, c, c === FLOOR2 ? 'top of racks' : (BOXES[c].role === 'pick' ? 'pick' : 'backup') + (BOXES[c].kind === 'bin' ? ' (3 bins)' : ''), counted(c, n.id), onHand(n.id), nb, c === FLOOR2 ? topText(topOf(n.id)) : '']);
+        rows.push([n.id, szText(n.size), n.color, c, c === FLOOR2 ? 'top of racks' : (BOXES[c].role === 'pick' ? 'pick' : 'backup') + (BOXES[c].kind === 'bin' ? ' (3 bins)' : ''), counted(c, n.id), onHand(n.id), nb, c === FLOOR2 ? topText(topOf(n.id)) : '']);
       });
     });
     return rows;
@@ -2231,7 +2244,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var left = m.all - m.got, kept = p.off === false;
       askSure(msg, { what: 'Delete ' + esc(pickTitle(p)) + '? ' + (kept ? 'Stock was not changed by this list.' : '<b>' + left + '</b> nets not picked go back into stock' + (p.boxed ? ' and their boxes' : '') + '.') + (m.got ? ' The <b>' + m.got + '</b> already picked stay off stock.' : ''),
         reasons: ['Test or mistake', 'Wrong list', 'Orders cancelled'], acts: [['del', 'Delete', true], ['edit', 'Delete and edit again']] }, function (act, reason) {
-        var text = m.ids.map(function (n) { var l = p.lines[n.id], q = Math.max(0, l.qty - l.picked); return q ? n.size + ' ' + n.color + ' ' + q : ''; }).filter(Boolean).join('\n');
+        var text = m.ids.map(function (n) { var l = p.lines[n.id], q = Math.max(0, l.qty - l.picked); return q ? szText(n.size) + ' ' + n.color + ' ' + q : ''; }).filter(Boolean).join('\n');
         if (m.got === 0 && !v16) { // older sheet script: Undo Final does the same when nothing is picked
           if (!kept) m.ids.forEach(function (n) { S.stock[n.id] = onHand(n.id) + p.lines[n.id].qty; (p.boxed ? p.lines[n.id].from || [] : []).forEach(function (f) { shelfAdd(f[0], n.id, f[1]); }); });
           addLog({ type: 'PICKUNDO', who: sess.emp, list: p.id, keep: kept, reason: reason, lines: m.ids.map(function (n) { return { net: n.id, qty: p.lines[n.id].qty }; }), qty: m.all, note: pickTitle(p) + ': deleted' + (kept ? '' : ', ' + m.all + ' nets back to stock') + ' · reason: ' + reason });
@@ -2300,7 +2313,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       '<div class="small muted">' + (z === 0 ? 'Floor plan: click a side to open it.' : 'Tap a box to see everything about that net.') + '</div><div class="pop" id="boxInfo" hidden></div><div class="sides z' + z + '" id="sides"></div>');
     var out = '';
     function grid(s) {
-      var rg = SIDE_RNG[s] ? SIDE_RNG[s][0] + ' – ' + SIDE_RNG[s][1] + (s === 'AR' ? ' + 210x100' : '') : '';
+      var rg = SIDE_RNG[s] ? rngOf(s)[0] + ' – ' + rngOf(s)[1] + (s === 'AR' ? ' + 210x100' : '') : '';
       var g = '<div class="side" id="side-' + s + '"><div><button type="button" class="tag sidebtn' + (/[RB]$/.test(s) ? ' r' : '') + '" data-side="' + s + '" title="Open this side large">' + s + '</button> <span class="small muted">' + esc(rg) + '</span></div><div class="rack" style="grid-template-columns:30px repeat(' + COLS + ',minmax(0,1fr))"><div></div>';
       for (var c = 1; c <= COLS; c++) g += '<div class="h">C' + c + '</div>';
       for (var r = USE_R6 ? 6 : 5; r >= 1; r--) {
@@ -2309,13 +2322,13 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
           var code = s + '-C' + c2 + '-R' + r, bx = BOXES[code];
           if (!bx) { g += RETURNS[code] ? '<div class="bx res" data-b="' + code + '" title="' + code + ' · Returns (kept empty)"><span>Returns</span></div>' : '<div class="bx free" data-b="' + code + '">·</div>'; continue; }
           var list = netsAt(code), n = list[0], st = isEmpty(code) ? 'out' : (bx.kind === 'bin' ? (list.some(function (x) { return status(x) === 'out'; }) ? 'out' : list.some(function (x) { return status(x) === 'low'; }) ? 'low' : 'ok') : status(n));
-          g += '<div class="bx ' + st + (bx.role === 'backup' ? ' bkp' : '') + '" data-b="' + code + '" data-s="' + esc(n.size) + '" title="' + code + ' · ' + esc(netLabel(n)) + '"><span>' + esc(n.size) + '</span><span>' + (bx.kind === 'bin' ? '3 bins' : n.color) + (bx.role === 'backup' ? ' ·B' : '') + '</span>' + (boxKnown(code) ? '<span class="q">' + boxTotal(code) + '</span>' : '') + '</div>';
+          g += '<div class="bx ' + st + (bx.role === 'backup' ? ' bkp' : '') + '" data-b="' + code + '" data-s="' + esc(n.size) + '" title="' + code + ' · ' + esc(netLabel(n)) + '"><span>' + esc(szText(n.size)) + '</span><span>' + (bx.kind === 'bin' ? '3 bins' : n.color) + (bx.role === 'backup' ? ' ·B' : '') + '</span>' + (boxKnown(code) ? '<span class="q">' + boxTotal(code) + '</span>' : '') + '</div>';
         }
       }
       return g + '</div></div>';
     }
     if (z === 0) { // floor plan: the inside room and the outside racks A to N, each side coloured by its worst box
-      var tile = function (s) { var o = sideStat(s), dim = t !== 'All' && sideType(s) !== t; return '<button type="button" class="fp-t ' + (o.out ? 'out' : o.low ? 'low' : 'ok') + (dim ? ' dim' : '') + '" data-side="' + s + '" title="' + s + ' · ' + esc((SIDE_RNG[s] || []).join(' – ')) + '"><b>' + s + '</b><small>' + (o.out ? o.out + ' out' : o.low ? o.low + ' low' : 'ok') + '</small></button>'; };
+      var tile = function (s) { var o = sideStat(s), dim = t !== 'All' && sideType(s) !== t; return '<button type="button" class="fp-t ' + (o.out ? 'out' : o.low ? 'low' : 'ok') + (dim ? ' dim' : '') + '" data-side="' + s + '" title="' + s + ' · ' + esc(rngOf(s).join(' – ')) + '"><b>' + s + '</b><small>' + (o.out ? o.out + ' out' : o.low ? o.low + ' low' : 'ok') + '</small></button>'; };
       var racks = []; DOOR_SIDES.concat(WIN_SIDES).forEach(function (s) { if (WIN_INSIDE.indexOf(s) >= 0 || (sideType(s) !== 'Door' && !winOn())) return; var k = s.charAt(0); if (racks.indexOf(k) < 0) racks.push(k); });
       out = '<div class="fp">' + (winOn() ? '<div class="fp-room"><div class="fp-h">Inside room · exhaust · packing zone in the centre</div><div class="fp-face"><span class="fp-l">Front face (toward packing)</span>' + ['OF', 'PF', 'QF'].map(tile).join('') + '</div><div class="fp-face"><span class="fp-l">Back face</span>' + ['QB', 'PB', 'OB'].map(tile).join('') + '</div><div class="small muted">O by the exit door to N · Q at the main door end</div></div>' : '') +
         '<div class="fp-out"><div class="fp-h">Outside racks · A at the main door end' + (winOn() ? ' · A–D doors, E–N windows' : '') + '</div><div class="fp-row">' + racks.map(function (k) { return '<div class="fp-rack"><span class="fp-l">' + k + '</span>' + tile(k + 'L') + tile(k + 'R') + '</div>'; }).join('') + '</div></div></div>';
@@ -2393,7 +2406,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var any = false; app.querySelectorAll('.bx').forEach(function (b) { var on = !!sz[b.dataset.s]; b.classList.toggle('hl', on); if (on) any = true; });
       if (v && !any && hits.length && typeNow('rackType') !== 'All') { S.settings.rackType = hits[0].type; if (!S.settings.rackZoom) S.settings.rackZoom = 2; save(); viewRacks(v); return; } // the size is on another kind of rack: show it
       var first = app.querySelector('.bx.hl'); if (first && hits.some(function (x) { return x.exact; })) first.scrollIntoView({ block: 'center' });
-      if (v && !hits.length) { var mt = sizeHits(v).filter(function (x) { return x.made && x.exact; })[0]; if (mt) toast(mt.size + ' is not on the racks: made to order, kept on top above ' + winSideFor(mt.size) + ' when there are any.'); }
+      if (v && !hits.length) { var mt = sizeHits(v).filter(function (x) { return x.made && x.exact; })[0]; if (mt) toast(szText(mt.size) + ' is not on the racks: made to order, kept on top above ' + winSideFor(mt.size) + ' when there are any.'); }
     };
     if (keepQ) { rq.value = keepQ; rq.oninput(); rq.focus(); }
   }
@@ -2423,7 +2436,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (nb > 0) rows += '<div class="pl"><span>Not in a box<small>in stock, no box number yet</small></span><b>' + nb + '</b></div>';
     var rack = homeOf(n).reduce(function (a, c) { return a + counted(c, n.id); }, 0), pr = prodOf(n.id);
     el.innerHTML = '<div class="pop-card" role="dialog" aria-modal="true" aria-label="Box ' + esc(code) + '">' + (opt.top || '') +
-      '<div class="pop-h"><div class="pop-net"><span class="sw sw-' + n.color + '"></span>' + esc(n.size.replace('x', ' × ')) + ' ' + esc(n.color) + '</div>' +
+      '<div class="pop-h"><div class="pop-net"><span class="sw sw-' + n.color + '"></span>' + esc(szText(n.size).replace('x', ' × ')) + ' ' + esc(n.color) + '</div>' +
       '<div class="small"><b>' + esc(code) + '</b> · ' + (bx.role === 'pick' ? 'PICK box' : 'BACKUP box') + ' · ' + esc(locHint(code)) + (r && r.state !== 'empty' && r.made ? ' · made ' + esc(fmtD(r.made)) : '') + '</div></div>' +
       '<div class="pop-tot"><span>Total in stock</span><b>' + onHand(n.id) + '</b></div>' +
       '<div class="pop-list">' + rows + '<div class="pl sum"><span>Adds up to</span><b>' + (boxesIn + t.q - left + Math.max(0, nb)) + '</b></div></div>' +
@@ -2511,7 +2524,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     }
     var mixed = hits.some(function (x) { return x.type === 'Door'; }) && hits.some(function (x) { return x.type !== 'Door'; });
     hits = hits.slice(0, 12);
-    pick.innerHTML = hits.length ? '<div class="small">Tap the size</div><div class="chips chk-sizes">' + hits.map(function (x) { return '<button type="button" class="chip" data-chk-size="' + x.size + '" data-chk-type="' + x.type + '">' + esc(x.size + (mixed || x.type !== 'Door' ? ' · ' + x.type : '')) + '</button>'; }).join('') + '</div>' : '<div class="small">No net size like ' + esc(v) + '.</div>';
+    pick.innerHTML = hits.length ? '<div class="small">Tap the size</div><div class="chips chk-sizes">' + hits.map(function (x) { return '<button type="button" class="chip" data-chk-size="' + x.size + '" data-chk-type="' + x.type + '">' + esc(szText(x.size) + (mixed || x.type !== 'Door' ? ' · ' + x.type : '')) + '</button>'; }).join('') + '</div>' : '<div class="small">No net size like ' + esc(v) + '.</div>';
   }
   function chkNet(n) {
     if (!n) return;
@@ -2554,7 +2567,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     var close = function () { el.hidden = true; el.innerHTML = ''; document.body.classList.remove('pop-on'); };
     el.onclick = function (e) { e.stopPropagation(); if (e.target === el || e.target.closest('[data-popx]')) close(); };
     el.innerHTML = '<div class="pop-card" role="dialog" aria-modal="true" aria-label="Net ' + esc(code) + '" data-chk-code="' + esc(code) + '">' + chkAsOf() +
-      '<div class="pop-h"><div class="pop-net">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(n.size.replace('x', ' × ')) + ' ' + esc(n.color) : esc(woNetId(o, x))) + '</div>' +
+      '<div class="pop-h"><div class="pop-net">' + (n ? '<span class="sw sw-' + n.color + '"></span>' + esc(szText(n.size).replace('x', ' × ')) + ' ' + esc(n.color) : esc(woNetId(o, x))) + '</div>' +
       '<div class="small"><b>' + esc(woCode(o, x)) + '</b> · work order net ' + x.no + ' of ' + o.qty + '</div></div>' +
       (old ? '<div class="pop-warn">This label was printed again. It no longer works: use the new label <b>' + esc(woCode(o, x)) + '</b>.</div>' : '') +
       '<div class="pop-list">' +
@@ -2792,18 +2805,40 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (n && isWin(n)) { // WOMQW (window racks, phase 3): title, velcro roll in bold, size + colour, barcode, code and date. Small 50 x 25 only.
       el.className = 'lbl lbl-wo wow';
       el.innerHTML = '<div class="ww-top"><span class="ww-t">' + (n.type === 'Exhaust' ? 'EXHAUST NET' : 'WINDOW NET') + '</span><span class="ww-vel">' + esc(winVelcro(n)) + '</span></div>' +
-        '<div class="wl-net"><span class="wl-size">' + esc(n.size) + '</span> <span class="wl-col">' + esc(n.color.toUpperCase()) + '</span></div>' +
+        '<div class="wl-net"><span class="wl-size">' + esc(szText(n.size)) + '</span> <span class="wl-col">' + esc(n.color.toUpperCase()) + '</span></div>' +
         '<svg class="bc"></svg><div class="wl-code"><span>' + esc(code) + '</span><span>' + esc(woDate(o.created)) + '</span></div>';
       barcode(el.querySelector('.bc'), code, null, '7mm');
       return el;
     }
     el.className = 'lbl lbl-wo';
-    el.innerHTML = '<div class="wl-net"><span class="wl-size">' + esc(n ? n.size : woNetId(o, x)) + '</span> <span class="wl-col">' + esc(n ? n.color.toUpperCase() : '') + '</span></div>' +
+    el.innerHTML = '<div class="wl-net"><span class="wl-size">' + esc(n ? szText(n.size) : woNetId(o, x)) + '</span> <span class="wl-col">' + esc(n ? n.color.toUpperCase() : '') + '</span></div>' +
       '<svg class="bc"></svg><div class="wl-code"><span>' + esc(code) + '</span><span>' + esc(woDate(o.created)) + '</span></div>';
     barcode(el.querySelector('.bc'), code, null, '9mm');
     return el;
   }
   function woPrint(o, list, done) { cusPrint(list.map(function (x) { return woLabel(o, x); }), done); } // work order net labels: Small only (owner 3 Dec 2026)
+  // One Print button (owner 23 Dec 2026): labels that hold door AND window nets first ask Both, Doors or Windows; one kind prints straight away.
+  // Each kind keeps the order it always printed in.
+  function netIsDoor(o, x) { var id = woNetId(o, x), c = cusNet(id); if (c) return c.door; var n = BY_ID[id] || winNet(id); return !n || !isWin(n); }
+  function woPrintPairs(pairs, done) { // pairs: [[order, net], ...]
+    var doors = pairs.filter(function (p) { return netIsDoor(p[0], p[1]); }).length, wins = pairs.length - doors;
+    var go = function (k) { var l = pairs.filter(function (p) { return k === 'both' || (k === 'door') === netIsDoor(p[0], p[1]); }); cusPrint(l.map(function (p) { return woLabel(p[0], p[1]); }), done); };
+    if (!doors || !wins) { go('both'); return; }
+    askPrintKind(doors, wins, go);
+  }
+  function askPrintKind(doors, wins, go) {
+    var old = document.getElementById('kindAsk'); if (old) old.remove();
+    var el = document.createElement('div'); el.className = 'pop'; el.id = 'kindAsk';
+    el.innerHTML = '<div class="pop-card lbl-ask" role="dialog" aria-modal="true" aria-label="Which labels"><h3>Which labels do you want to print?</h3><div class="lbl-ask-b">' +
+      [['both', 'Both', (doors + wins) + ' labels, doors and windows'], ['door', 'Doors', doors + ' door label' + (doors > 1 ? 's' : '')], ['win', 'Windows', wins + ' window label' + (wins > 1 ? 's' : '')]].map(function (b, i) {
+        return '<button type="button" class="btn' + (i ? '' : ' primary') + '" data-pk="' + b[0] + '"><b>' + b[1] + '</b><span>' + b[2] + '</span></button>'; }).join('') +
+      '</div><button type="button" class="btn dark pop-x" data-pk="">Cancel</button></div>';
+    document.body.appendChild(el); document.body.classList.add('pop-on');
+    el.onclick = function (e) {
+      var b = e.target.closest('[data-pk]'); if (!b && e.target !== el) return;
+      el.remove(); document.body.classList.remove('pop-on'); if (b && b.dataset.pk) go(b.dataset.pk);
+    };
+  }
   // a custom net's label, Small 50 x 25 mm only (owner 2 Dec 2026): title, order number + net number, barcode, size with unit and colour,
   // shipment date and velcro roll size (windows). Solid black.
   function cusLabel(o, x) {
@@ -3113,9 +3148,9 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
         close();
         if (st.act !== 'change') { cusLoad(o.id + ': kept as sent in ' + c.cw + (st.act === 'mistake' ? '. The order sheet asks the order team to fix the row.' : '.')); return; }
         var x = woFromRemote({ orders: [r.order] }).orders[r.order.id]; woState().orders[x.id] = x; save();
-        var nodes = []; woNetList(x).forEach(function (y) { if ((r.codes || []).indexOf(y.code) >= 0) nodes.push(woLabel(x, y)); });
+        var nodes = []; woNetList(x).forEach(function (y) { if ((r.codes || []).indexOf(y.code) >= 0) nodes.push([x, y]); });
         cusView.msg = o.id + ': Change written in the order sheet. CH' + r.ch + ', ' + (r.codes || []).length + ' new label' + ((r.codes || []).length > 1 ? 's' : '') + '. Take the old labels off.' + ((r.back || []).length ? ' ' + r.back.length + ' net' + (r.back.length > 1 ? 's go' : ' goes') + ' back to Cutting; the old net is a left-over.' : '');
-        if (nodes.length) cusPrint(nodes);
+        if (nodes.length) woPrintPairs(nodes);
         cusLoad(cusView.msg);
       }).catch(function () { cusView.busy = false; paint('No internet: nothing was changed. Fix needs the internet, because it reads and writes the order sheet.'); });
     }
@@ -3133,10 +3168,10 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       cusView.busy = false;
       if (!r.ok) { cusView.msg = r.auth ? 'Please sign in again.' : (r.error || 'Not done.'); cusPaint(); return; }
       var x = woFromRemote({ orders: [r.order] }).orders[r.order.id]; woState().orders[x.id] = x; save();
-      var nodes = []; woNetList(x).forEach(function (y) { if ((r.codes || []).indexOf(y.code) >= 0) nodes.push(woLabel(x, y)); });
+      var nodes = []; woNetList(x).forEach(function (y) { if ((r.codes || []).indexOf(y.code) >= 0) nodes.push([x, y]); });
       cusView.done = (r.changed || []).map(function (c) { return { order: x.id, code: c.code, was: c.was, now: c.now, no: c.no, id: o.id }; }).filter(function (c) { var y = woNetList(x).filter(function (z) { return z.code === c.code; })[0]; return y && (y.step > 0 || y.st !== 'wait'); });
       cusView.msg = o.id + ': CH' + r.ch + ', ' + (r.codes || []).length + ' new label' + ((r.codes || []).length > 1 ? 's' : '') + '. The old labels no longer work: take them off.';
-      if (nodes.length) cusPrint(nodes);
+      if (nodes.length) woPrintPairs(nodes);
       cusLoad(cusView.msg);
     }).catch(function () { cusView.busy = false; cusView.msg = 'No internet: nothing was changed. New labels need the internet.'; cusPaint(); });
   }
@@ -3239,8 +3274,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
 '') +
       pane('new', '<div class="card"><h3>New work order</h3><form id="woNew" class="wo-form">' +
       (winOn() ? '<div class="row wo-type" style="align-items:center">' + [['Door', 'Door nets'], ['Window', 'Window and exhaust nets']].map(function (t) { return '<button type="button" class="btn' + (wt === t[0] ? ' primary' : '') + '" data-wo-type="' + t[0] + '">' + t[1] + '</button>'; }).join('') + tipBtn('WOMQW') + '</div>' : '') + // one order holds one type: they go through different steps
-      '<div class="small muted">' + (wt === 'Window' ? 'Window and exhaust nets: Cutting, Stitching, Packing. Sizes small number first (90x120), feet as 3x4 ft. ' : '') + 'One order can hold many sizes and colours, for example all the nets for one FBA shipment. Add each size, or paste a list.</div>' +
-      '<div class="row wo-addrow" style="align-items:flex-end"><label class="f">Size<input id="woSize" list="woSizes" placeholder="e.g. ' + (wt === 'Window' ? '90x120' : '210x150') + '" autocomplete="off"></label><datalist id="woSizes">' + sizes.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
+      '<div class="small muted">' + (wt === 'Window' ? 'Window and exhaust nets: Cutting, Stitching, Packing. Sizes as the Amazon SKU writes them (90x120, 3x2.5 ft); either order works. ' : '') + 'One order can hold many sizes and colours, for example all the nets for one FBA shipment. Add each size, or paste a list.</div>' +
+      '<div class="row wo-addrow" style="align-items:flex-end"><label class="f">Size<input id="woSize" list="woSizes" placeholder="e.g. ' + (wt === 'Window' ? '90x120' : '210x150') + '" autocomplete="off"></label><datalist id="woSizes">' + sizes.map(function (s) { return '<option value="' + esc(szText(s)) + '">'; }).join('') + '</datalist>' +
       '<label class="f">Colour<select id="woCol">' + (wt === 'Window' ? WIN_COLORS.concat(['Yellow']) : DOOR_COLORS).map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
       '<label class="f">Nets<input id="woQty" type="number" min="1" max="' + WO_MAX + '" inputmode="numeric"></label>' +
       '<button class="btn" id="woAdd" type="button">Add</button></div>' +
@@ -3269,7 +3304,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var sz = document.getElementById('woSize').value.trim(), qv = document.getElementById('woQty').value;
       if (!sz && !qv && !must) return true;
       var n = woNetOf(sz, document.getElementById('woCol').value, wt), q = parseInt(qv, 10);
-      if (!n) { msg.textContent = wt === 'Window' ? 'No window net in that size and colour. Type the size, small number first (e.g. 90x120 or 3x4 ft).' : 'No door net in that size. Pick a size from the list (e.g. 210x150).'; return false; }
+      if (!n) { msg.textContent = wt === 'Window' ? 'No window net in that size and colour. Type the size, either order (e.g. 90x120 or 3x4 ft).' : 'No door net in that size. Pick a size from the list (e.g. 210x150).'; return false; }
       if (!(q >= 1 && q <= WO_MAX)) { msg.textContent = 'Type how many nets (1 to ' + WO_MAX + ').'; return false; }
       addLine(n, q); document.getElementById('woSize').value = ''; document.getElementById('woQty').value = ''; msg.textContent = ''; paintLines(); return true;
     }
@@ -3328,7 +3363,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function woPrintOrder(o) { // every label of the order that is still in production (all of them when none is)
     var list = woNetList(o); if (!list.length) { toast('The nets of this order are no longer on this device.'); return; }
     var left = list.filter(function (x) { return x.st !== 'racked' && x.st !== 'shipped' && x.st !== 'closed'; });
-    woPrint(o, left.length ? left : list, function () { if (o.wait) { woMarkPrinted(o); viewOrders(); } });
+    woPrintPairs((left.length ? left : list).map(function (x) { return [o, x]; }), function () { if (o.wait) { woMarkPrinted(o); viewOrders(); } });
   }
   // ---- delete work orders (owner 23 Nov 2026, Code.gs version 13): managers and the owner. First see what is in them. ----
   function woDelOn() { return can('Manager') && (!sheetOn() || (S.sheetV || 0) >= WODEL_V); }
@@ -3386,7 +3421,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     toast(ids.length + ' work order' + (ids.length > 1 ? 's' : '') + ' deleted.');
     viewOrders();
   }
-  function woPrintMany(os) { var nodes = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { nodes.push(woLabel(o, x)); }); }); cusPrint(nodes); }
+  function woPrintMany(os) { var pairs = []; os.forEach(function (o) { woNetList(o).forEach(function (x) { pairs.push([o, x]); }); }); woPrintPairs(pairs); }
   function woFixRight(id, on) { // version 25: Fix rights stay until a manager takes them away
     var r = woState().rights; r.fixIds = (r.fixIds || []).filter(function (x) { return x !== id; }); if (on) r.fixIds.push(id);
     addLog({ type: 'WOFIXRIGHT', who: sess.emp, badge: id, on: on, note: (on ? 'Fix custom order changes given to ' : 'Fix custom order changes taken from ') + wname(id) }); save();
@@ -3707,9 +3742,9 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var hits = sizeHits(z[1] + ' ' + z[2]).filter(function (x) { return x.exact; });
       if (!hits.length && Number(z[1]) >= 100) out.push({ q: 'Size ' + z[1] + 'x' + z[2], a: 'No net size ' + esc(z[1] + 'x' + z[2]) + '. Check the size on the net.' });
       hits.forEach(function (x) {
-        if (x.made) { out.push({ q: 'Window ' + x.size, a: 'No rack box for this size. Its nets are kept <b>only on top</b> of the racks, above the side of the nearest size.' }); return; }
+        if (x.made) { out.push({ q: 'Window ' + szText(x.size), a: 'No rack box for this size. Its nets are kept <b>only on top</b> of the racks, above the side of the nearest size.' }); return; }
         var nets = NETS.filter(function (n) { return n.size === x.size && n.type === x.type && netVisible(n) && (!col || n.color === col); });
-        out.push({ q: (x.type === 'Door' ? 'Size ' + x.size : x.type + ' ' + x.size) + (col ? ' ' + col : ''), a: nets.length ? nets.map(function (n) {
+        out.push({ q: (x.type === 'Door' ? 'Size ' + x.size : x.type + ' ' + szText(x.size)) + (col ? ' ' + col : ''), a: nets.length ? nets.map(function (n) {
           var hs = homeOf(n);
           return '<b>' + esc(netLabel(n)) + '</b> · ' + (hs.length ? 'box ' + hs.map(function (c) { return '<b>' + esc(c) + '</b> (' + counted(c, n.id) + ')'; }).join(', ') : 'top only, ' + esc(topWhere(n))) + ' · on top ' + counted(FLOOR2, n.id) + ' · total ' + onHand(n.id) + (hs.length ? '<br><span class="small muted">' + esc(locHint(n.pick)) + '</span>' : '');
         }).join('<br>') : 'No ' + esc(col) + ' net in this size.' });
@@ -4261,7 +4296,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '28.5', newV = null, lastTouch = Date.now();
+  var APP_V = '29.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
