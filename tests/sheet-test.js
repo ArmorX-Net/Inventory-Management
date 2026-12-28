@@ -77,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 29 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 30 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -135,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 29', state().v === 29);
+expect('doGet says version 30', state().v === 30);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -396,7 +396,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(T.token, [{ id: 'rt4', type: 'WORIGHT', badge: 'EMP-07', on: true, days: 182, t: at(0) }]);
   expect('v28: given for 6 months: until 181 days from today', get(T.token).wo.rights.untilIds['EMP-07'] === dk(181));
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 29 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 30 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -613,6 +613,14 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   expect('v17: no product type is stopped', /Product type/.test(cOf('#9005').problems.join()));
   expect('v17: a unit that is not CM, IN or FT is stopped', /CM, IN or FT/.test(cOf('402-1111111-2222222').problems.join()));
   expect('v17: a Royal door is marked Royal, no velcro on doors', cOf('#9007').lines[0].royal && cOf('#9007').lines[0].col === 'BROWN' && !cOf('#9001').lines[0].royal && cOf('#9001').lines[0].vel === '');
+  { // v30: Product Type Door Classic / Door Premium decides the door type (owner 28 Dec 2026)
+    const ty = (type, col, note) => ctx.cusCheck_({ tab: WEB, row: 2, raw: '#9900', status: '', ship: '', note: note || '', tq: '1', lines: [{ row: 2, h: '205', w: '95', unit: 'CM', col: col, qty: '1', vel: '', type: type }] }, {});
+    const p1 = ty('Door Premium', 'BLACK'), c1 = ty('Door Classic', 'BLACK'), c2 = ty('door classic', 'Royal Black', 'Royal door'), p2 = ty('DOOR PREMIUM', 'Grey', 'Classic'), d1 = ty('Door', 'BLACK'), d2 = ty('Door', 'BLACK', 'Magnetic Door Mosquito Net (Royal Premium)');
+    expect('v30: Door Premium and Door Classic are doors with no problem', [p1, c1, c2, p2].every((x) => !x.problems.length && x.lines[0].door));
+    expect('v30: Door Premium is premium whatever the colour or note says', p1.lines[0].royal && p2.lines[0].royal && p2.lines[0].col === 'GREY');
+    expect('v30: Door Classic is classic even with Royal in the colour or note', !c1.lines[0].royal && !c2.lines[0].royal && c2.lines[0].col === 'BLACK');
+    expect('v30: a plain Door is read as before (note Royal = premium)', !d1.lines[0].royal && d2.lines[0].royal);
+  }
   const pk = (id) => { const o = cOf(id); return { tab: o.tab, row: o.row, id: o.id }; };
   r = call({ action: 'cussend', t: WK, pick: [pk('#9001')] });
   expect('v17: a worker cannot send to production', !r.ok);
