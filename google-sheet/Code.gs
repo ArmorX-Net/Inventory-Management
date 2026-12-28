@@ -96,7 +96,9 @@
 // Version 29 (23 Dec 2026, team feedback): Amazon Pack keeps every printed packing sticker (AMZPRINT, "Amazon printed" tab: tracking,
 //   order and the sticker text the app made). The app compares it with the order sheet now, so a manager sees a parcel whose custom order
 //   changed after its sticker was printed, or an order with a new shipping label, and prints that one sticker again. No stock change.
-var VERSION = 29;
+// Version 30 (28 Dec 2026, owner): the order sheet's Product Type says Door Classic or Door Premium. Door Premium makes a PREMIUM DOOR NET
+//   label (packing adds the extra), Door Classic a CLASSIC DOOR NET, whatever the colour or note says; a plain Door is read as before.
+var VERSION = 30;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -1420,7 +1422,7 @@ function woArchive_(t) {
 // ---------- custom size orders (version 17, pilot) ----------
 // The team keeps customer orders in their own Google Sheet (one tab for website orders, one for Amazon). The app reads it, never
 // changes it except its own "App status" column at the end, and never copies a name, phone, email or address.
-// A custom net's Net ID: CU-<D door | W window>-<height>x<width>-<unit>-<colour>-<velcro roll size or 0>-<R royal | C classic>,
+// A custom net's Net ID: CU-<D door | W window>-<height>x<width>-<unit>-<colour>-<velcro roll size or 0>-<R premium (was called royal) | C classic>,
 // e.g. CU-W-116x112-CM-GREY-4690-C. Its barcode: the order number's digits + the net number in 3 digits (e.g. 6128002 = #6128, net 2).
 var CUS_MAX_ORDERS = 100;     // customer orders sent at once (all in one CW order)
 var CUS_WIN = ['BLACK', 'GREY', 'CREAM', 'WHITE'], CUS_DOOR = ['BLACK', 'BROWN', 'GREY'];
@@ -1558,6 +1560,7 @@ function cusCheck_(o, sent, chg) { // what production needs from one order, and 
     if (!(q >= 1 && q === Math.round(q))) bad.push('Unit Qty must be a whole number' + at + '.');
     var vel = cusNum_(l.vel); if (t === 'W' && !vel) bad.push('Velcro roll size missing' + at + '.');
     if (t === 'D' && royal === false && /royal/i.test(o.note) && !/classic/i.test(o.note)) royal = true;
+    if (t === 'D' && /premium/i.test(l.type)) royal = true; else if (t === 'D' && /classic/i.test(l.type)) royal = false; // Product Type Door Classic / Door Premium decides (owner 28 Dec 2026); a plain Door keeps the old reading
     if (q >= 1) total += Math.round(q);
     lines.push({ row: l.row, door: t === 'D', h: h == null ? l.h : cusNumText_(h), w: w == null ? l.w : cusNumText_(w), unit: u || l.unit, col: col || l.col, royal: t === 'D' && royal, qty: q >= 1 ? Math.round(q) : 0, vel: t === 'W' && vel ? cusNumText_(vel) : '' });
   });

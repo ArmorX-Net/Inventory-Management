@@ -2634,8 +2634,8 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   function chgOn() { return !sheetOn() || (S.sheetV || 0) >= CHG_V; }
   function fixOn() { return !sheetOn() || (S.sheetV || 0) >= FIX_V; } // version 20: Change in the order sheet, CH labels, left-over nets
   function cusWin(id) { var c = cusNet(id); return !!(c && !c.door); }
-  function cusTitle(c) { return c.door ? (c.royal ? 'ROYAL DOOR NET' : 'CLASSIC DOOR NET') : 'CUSTOM WINDOW NET'; }
-  function cusName(id) { var c = cusNet(id); return c ? (c.door ? (c.royal ? 'Royal door' : 'Classic door') : 'Window') + ' H ' + c.h + ' × W ' + c.w + ' ' + c.unit + ' · ' + c.col.charAt(0) + c.col.slice(1).toLowerCase() : id; }
+  function cusTitle(c) { return c.door ? (c.royal ? 'PREMIUM DOOR NET' : 'CLASSIC DOOR NET') : 'CUSTOM WINDOW NET'; }
+  function cusName(id) { var c = cusNet(id); return c ? (c.door ? (c.royal ? 'Premium door' : 'Classic door') : 'Window') + ' H ' + c.h + ' × W ' + c.w + ' ' + c.unit + ' · ' + c.col.charAt(0) + c.col.slice(1).toLowerCase() : id; }
   function woNetText(id) { var n = BY_ID[id]; return n ? netLabel(n) : cusName(id); }
   function cusBar(o, x) { if (x.code) return x.code; var c = o.custom || {}; return String(c.key || '') + woPad((c.off || 0) + x.no, 3); } // the barcode of a custom net
   // a CW order holds many customer orders (custom.subs); a pilot order C6128 holds one (the custom object itself)
@@ -3030,7 +3030,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     }).catch(function () { cusView.busy = false; cusView.msg = 'No internet: the order sheet can only be read online.'; cusPaint(); });
   }
   function cusPickKey(o) { return o.tab + '|' + o.row + '|' + o.id; }
-  function cusLineText(l) { return (l.door ? (l.royal ? 'Royal door' : 'Classic door') : 'Window') + ' H ' + l.h + ' × W ' + l.w + ' ' + l.unit + ' · ' + String(l.col).charAt(0) + String(l.col).slice(1).toLowerCase() + (l.qty > 1 ? ' · ' + l.qty + ' nets' : '') + (l.vel ? ' · velcro ' + l.vel : ''); }
+  function cusLineText(l) { return (l.door ? (l.royal ? 'Premium door' : 'Classic door') : 'Window') + ' H ' + l.h + ' × W ' + l.w + ' ' + l.unit + ' · ' + String(l.col).charAt(0) + String(l.col).slice(1).toLowerCase() + (l.qty > 1 ? ' · ' + l.qty + ' nets' : '') + (l.vel ? ' · velcro ' + l.vel : ''); }
   function cusPaint() {
     var box = document.getElementById('cusBox'); if (!box) return;
     var d = cusView.data, h = cusView.msg ? '<div class="small"><b>' + esc(cusView.msg) + '</b></div>' : '';
@@ -3097,7 +3097,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   }
   // ---- version 25: the Fix pop-up (team ask 14 Dec 2026). The sheet differs from what was sent, Production does not say Change:
   // decide here, no trip to the order sheet. Real change = the app writes Change in the sheet and prints the CH labels.
-  function cusParts(id) { var c = cusNet(id); return c ? [c.door ? (c.royal ? 'Royal door' : 'Classic door') : 'Window', 'H ' + c.h, '× W ' + c.w, c.unit, '· ' + c.col.charAt(0) + c.col.slice(1).toLowerCase()] : [String(id)]; }
+  function cusParts(id) { var c = cusNet(id); return c ? [c.door ? (c.royal ? 'Premium door' : 'Classic door') : 'Window', 'H ' + c.h, '× W ' + c.w, c.unit, '· ' + c.col.charAt(0) + c.col.slice(1).toLowerCase()] : [String(id)]; }
   function cusDiffHtml(was, now) { var a = cusParts(was), b = cusParts(now); return b.map(function (x, i) { return x === a[i] ? esc(x) : '<b>' + esc(x) + '</b>'; }).join(' '); }
   function cusFixPop(o) {
     var c = o.change, el = document.getElementById('cusFixPop');
@@ -4296,7 +4296,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '29.1', newV = null, lastTouch = Date.now();
+  var APP_V = '30.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');
