@@ -2826,16 +2826,21 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     if (!doors || !wins) { go('both'); return; }
     askPrintKind(doors, wins, go);
   }
+  // The pop-up stays open after Doors or Windows is printed (team ask, 30 Dec 2026): print Doors, then Windows, then Done. Both closes it.
   function askPrintKind(doors, wins, go) {
     var old = document.getElementById('kindAsk'); if (old) old.remove();
-    var el = document.createElement('div'); el.className = 'pop'; el.id = 'kindAsk';
-    el.innerHTML = '<div class="pop-card lbl-ask" role="dialog" aria-modal="true" aria-label="Which labels"><h3>Which labels do you want to print?</h3><div class="lbl-ask-b">' +
-      [['both', 'Both', (doors + wins) + ' labels, doors and windows'], ['door', 'Doors', doors + ' door label' + (doors > 1 ? 's' : '')], ['win', 'Windows', wins + ' window label' + (wins > 1 ? 's' : '')]].map(function (b, i) {
-        return '<button type="button" class="btn' + (i ? '' : ' primary') + '" data-pk="' + b[0] + '"><b>' + b[1] + '</b><span>' + b[2] + '</span></button>'; }).join('') +
-      '</div><button type="button" class="btn dark pop-x" data-pk="">Cancel</button></div>';
-    document.body.appendChild(el); document.body.classList.add('pop-on');
+    var el = document.createElement('div'), done = {}; el.className = 'pop'; el.id = 'kindAsk';
+    var paint = function () {
+      var any = Object.keys(done).length;
+      el.innerHTML = '<div class="pop-card lbl-ask" role="dialog" aria-modal="true" aria-label="Which labels"><h3>Which labels do you want to print?</h3><div class="lbl-ask-b">' +
+        [['both', 'Both', (doors + wins) + ' labels, doors and windows'], ['door', 'Doors', doors + ' door label' + (doors > 1 ? 's' : '')], ['win', 'Windows', wins + ' window label' + (wins > 1 ? 's' : '')]].map(function (b, i) {
+          return '<button type="button" class="btn' + (!any && !i ? ' primary' : '') + (done[b[0]] ? ' lbl-done' : '') + '" data-pk="' + b[0] + '"><b>' + b[1] + (done[b[0]] ? ' ✓' : '') + '</b><span>' + (done[b[0]] ? 'Printed · tap to print again' : b[2]) + '</span></button>'; }).join('') +
+        '</div><button type="button" class="btn dark pop-x" data-pk="">' + (any ? 'Done' : 'Cancel') + '</button></div>';
+    };
+    paint(); document.body.appendChild(el); document.body.classList.add('pop-on');
     el.onclick = function (e) {
       var b = e.target.closest('[data-pk]'); if (!b && e.target !== el) return;
+      if (b && b.dataset.pk && b.dataset.pk !== 'both') { done[b.dataset.pk] = 1; paint(); go(b.dataset.pk); return; } // Both prints everything: nothing left to choose
       el.remove(); document.body.classList.remove('pop-on'); if (b && b.dataset.pk) go(b.dataset.pk);
     };
   }
@@ -3038,7 +3043,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var os = d.orders || [], ok = os.filter(function (o) { return !o.problems.length && !o.change; }), bad = os.filter(function (o) { return o.problems.length; }), chs = os.filter(function (o) { return o.change && !o.problems.length; });
       var ticked = ok.filter(function (o) { return cusView.tick[cusPickKey(o)]; }), nets = ticked.reduce(function (a, o) { return a + o.total; }, 0);
       (d.tabErr || []).forEach(function (e) { h += '<div class="small"><b>' + esc(e) + '</b></div>'; });
-      h += '<div class="small">' + ok.length + ' ready to send' + (chs.length ? ' · <b>' + chs.length + ' changed</b>' : '') + (bad.length ? ' · <b>' + bad.length + ' to fix in the sheet</b>' : '') + ' · ' + (d.hold || 0) + ' on hold · ' + (d.sent || 0) + ' already sent</div>';
+      h += '<div class="small">' + ok.length + ' ready to send' + (chs.length ? ' · <b>' + chs.length + ' changed</b>' : '') + (bad.length ? ' · <b>' + bad.length + ' to fix in the sheet</b>' : '') + ' · ' + (d.hold ? '<button type="button" class="linkbtn" id="cusHold">' + d.hold + ' on hold</button>' : '0 on hold') + ' · ' + (d.sent || 0) + ' already sent</div>';
       if (ok.length && d.send !== false) h += '<label class="chk"><input type="checkbox" id="cusAll"' + (ticked.length === ok.length ? ' checked' : '') + '> Tick all</label>';
       h += os.map(function (o) {
         var k = cusPickKey(o), p = o.problems.length;
@@ -3063,6 +3068,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
     box.querySelectorAll('[data-cus-tick]').forEach(function (b) { b.onchange = function () { if (b.checked) cusView.tick[b.dataset.cusTick] = 1; else delete cusView.tick[b.dataset.cusTick]; cusPaint(); }; });
     var all = document.getElementById('cusAll'); if (all) all.onchange = function () { (d.orders || []).forEach(function (o) { if (o.problems.length) return; if (all.checked) cusView.tick[cusPickKey(o)] = 1; else delete cusView.tick[cusPickKey(o)]; }); cusPaint(); };
     var send = document.getElementById('cusSend'); if (send) send.onclick = cusSend;
+    var hb = document.getElementById('cusHold'); if (hb) hb.onclick = function () { cusHoldPop(d); };
     box.querySelectorAll('[data-cus-lo]').forEach(function (b) { b.onchange = function () { var a = b.dataset.cusLo.split('~'), m = cusView.lo[a[0]] = cusView.lo[a[0]] || {}; if (b.checked) m[a[1]] = 1; else delete m[a[1]]; }; });
     box.querySelectorAll('[data-cus-chg]').forEach(function (b) { b.onclick = function () { var o = (d.orders || []).filter(function (x) { return cusPickKey(x) === b.dataset.cusChg; })[0]; if (o) cusChangeDo(o); }; });
     box.querySelectorAll('[data-cus-fix]').forEach(function (b) { b.onclick = function () { var o = (d.orders || []).filter(function (x) { return cusPickKey(x) === b.dataset.cusFix; })[0]; if (o) cusFixPop(o); }; });
@@ -3071,6 +3077,21 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
       var m = document.getElementById('cusCfgM'); m.textContent = 'Checking the sheet…';
       sheetCall({ action: 'cusconfig', link: document.getElementById('cusLink').value.trim(), tabs: document.getElementById('cusTabs').value.split(/\n+/) }).then(function (r) { m.textContent = r.ok ? 'Saved. Reading it now…' : (r.error || 'Not saved.'); if (r.ok) cusLoad(); }).catch(function () { m.textContent = 'No internet.'; });
     };
+  }
+  // "N on hold" opens the held orders with the reason from the order sheet's "Amazon seller Note" column (team ask, Code.gs v31). Read only.
+  function cusHoldPop(d) {
+    var old = document.getElementById('holdPop'); if (old) old.remove();
+    var el = document.createElement('div'), hs = d.held; el.className = 'pop'; el.id = 'holdPop';
+    el.innerHTML = '<div class="pop-card" role="dialog" aria-modal="true" aria-label="Orders on hold"><h3>' + d.hold + ' on hold</h3>' +
+      (!hs ? '<div class="small">The sheet script needs version 31 to show this list. Until then, look for Hold in the order sheet.</div>' :
+        hs.map(function (o) {
+          return '<div class="cus-o"><div><b>' + esc(o.id) + '</b> <span class="small">· ship ' + esc(cusShipShort(o.ship) || o.ship || '?') + ' · ' + o.total + ' net' + (o.total === 1 ? '' : 's') + ' · ' + esc(o.tab) + ' row ' + o.row + '</span></div>' +
+            '<div class="small cus-l">' + o.lines.map(function (l) { return esc(cusLineText(l)); }).join('<br>') + '</div>' +
+            '<div class="small hold-why">' + (o.note ? '<b>Why:</b> ' + esc(o.note) : '<span class="muted">No seller note</span>') + '</div></div>';
+        }).join('')) +
+      '<button type="button" class="btn dark pop-x" data-hx="1">Close</button></div>';
+    document.body.appendChild(el); document.body.classList.add('pop-on');
+    el.onclick = function (e) { if (e.target === el || e.target.closest('[data-hx]')) { el.remove(); document.body.classList.remove('pop-on'); } };
   }
   // ---- version 20: a customer changed an order after it was sent (Change in the Production column) ----
   // left-over custom nets (managers): where each sits, set the place, or scrap it. New orders that fit are offered them.
@@ -4296,7 +4317,7 @@ var ARMORX_SHEET = { url: 'https://script.google.com/macros/s/AKfycbzqgIpFXyYFOn
   // once nobody is in the middle of something. Unsent scans and all data are saved on the phone, so a reload loses nothing.
   // Release rule: bump APP_V here, in version.json and in the ?v= tags in index.html (tests/check-data.js checks they match).
   // The number = Google Sheet script version (14) + app update (.1, .2 ...).
-  var APP_V = '30.1', newV = null, lastTouch = Date.now();
+  var APP_V = '31.1', newV = null, lastTouch = Date.now();
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, true); });
   function appIdle() { // nothing typed, camera closed, not saving, and no step open (or nobody touched the phone for 2 minutes)
     var open = sess.mode || sess.await || sess.woc || document.querySelector('#adjust .act, #adjust input');

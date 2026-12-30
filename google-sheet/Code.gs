@@ -98,7 +98,9 @@
 //   changed after its sticker was printed, or an order with a new shipping label, and prints that one sticker again. No stock change.
 // Version 30 (28 Dec 2026, owner): the order sheet's Product Type says Door Classic or Door Premium. Door Premium makes a PREMIUM DOOR NET
 //   label (packing adds the extra), Door Classic a CLASSIC DOOR NET, whatever the colour or note says; a plain Door is read as before.
-var VERSION = 30;
+// Version 31 (30 Dec 2026, team ask): Custom size orders lists the orders on hold (order number, ship date, sizes and the
+//   "Amazon seller Note" column as the reason) when "N on hold" is tapped. Read only; nothing private leaves the sheet.
+var VERSION = 31;
 var TOP_BOX = 25;          // a full box on top of the racks holds 25 nets
 var SNAP_TABS = ['Stock', 'Boxes', 'Counts', 'In boxes', 'Pick lists']; // what a snapshot copies and a reset or restore replaces
 var KEEP_DAYS = 30;          // daily snapshots kept this long
@@ -1503,7 +1505,7 @@ function cusScan_() {
   var ss; try { ss = SpreadsheetApp.openById(cfg.id); } catch (e) { return { error: 'The app cannot open the order sheet.', orders: [] }; }
   var W = woLoad_(), sent = {}; // order numbers already in the app: a second order for the same number must be a replacement
   W.o.forEach(function (o) { (cusSubs_(o) || []).forEach(function (c) { (sent[c.src + '|' + c.id] = sent[c.src + '|' + c.id] || []).push(String(o[0])); }); });
-  var out = [], tabErr = [], hold = 0, already = 0;
+  var out = [], tabErr = [], hold = 0, already = 0, held = [];
   cfg.tabs.forEach(function (tab) {
     var sh = ss.getSheetByName(tab); if (!sh) { tabErr.push('No tab called ' + tab + '.'); return; }
     var n = sh.getLastRow(), wd = sh.getLastColumn(); if (n < 2) return;
@@ -1534,13 +1536,14 @@ function cusScan_() {
         if (go) already++; return;
       }
       if (app) { if (go || chg) already++; return; }
-      if (marks.some(function (x) { return /hold/.test(x); })) { hold++; return; }
+      if (marks.some(function (x) { return /hold/.test(x); })) { hold++; var hc = cusCheck_(o, sent, true); held.push({ tab: o.tab, row: o.row, id: hc.id, ship: o.ship, shipT: hc.shipT, lines: hc.lines, total: hc.total, note: String(o.note || '').slice(0, 300) }); return; } // version 31: the list behind "N on hold"
       if (!go && !chg) return;
       out.push(cusCheck_(o, sent));
     });
   });
   out.sort(function (a, b) { return (a.shipT || 9e15) - (b.shipT || 9e15) || (a.tab < b.tab ? -1 : 1) || a.row - b.row; });
-  return { orders: out, hold: hold, sent: already, tabErr: tabErr, tabs: cfg.tabs };
+  held.sort(function (a, b) { return (a.shipT || 9e15) - (b.shipT || 9e15) || (a.tab < b.tab ? -1 : 1) || a.row - b.row; });
+  return { orders: out, hold: hold, held: held, sent: already, tabErr: tabErr, tabs: cfg.tabs };
 }
 function cusCheck_(o, sent, chg) { // what production needs from one order, and what is wrong in it (the order cannot be sent until it is fixed)
   var k = cusKey_(o.raw), rep = !chg && /replac/i.test(o.raw + ' ' + o.note), bad = [], lines = [], total = 0;
@@ -1573,7 +1576,7 @@ function cusCheck_(o, sent, chg) { // what production needs from one order, and 
 function cusList_(me) {
   if (!canLabels_(me) && !canFix_(me)) return { ok: false, error: 'Only a manager, or someone with label printing today, can see custom orders.' };
   var x = cusScan_(), L = loKept_(); x.orders.forEach(function (o) { delete o.rows; if (!o.change && !o.problems.length) o.left = loSuggest_(o, L); });
-  return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin'), fix: canFix_(me), send: canLabels_(me) };
+  return { ok: !x.error, error: x.error, v: VERSION, orders: x.orders, hold: x.hold || 0, held: x.held || [], sent: x.sent || 0, tabErr: x.tabErr || [], tabs: x.tabs || cusCfg_().tabs || [], admin: atLeast_(me.level, 'Admin'), fix: canFix_(me), send: canLabels_(me) };
 }
 function cusNetId_(l) { return 'CU-' + (l.door ? 'D' : 'W') + '-' + l.h + 'x' + l.w + '-' + l.unit + '-' + l.col + '-' + (l.vel || 0) + '-' + (l.royal ? 'R' : 'C'); }
 // send ticked orders to production: body.pick = [{ tab, row, id }]. Checked again here against the sheet as it is now.
