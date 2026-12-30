@@ -1079,8 +1079,22 @@ const STEPS = [
   await p8.click('#chkR'); await p8.fill('#chkIn', '210x120'); await p8.press('#chkIn', 'Enter');
   expect('check from the Rack map: typing a whole size shows the colours', (await p8.$$('#chkPick [data-chk-net]')).length === 3);
   await p8.click('#chk [data-popx]');
-  // delete work orders (owner 23 Nov 2026, v13): see what is in them, a reason, racked nets off stock
+  // close many orders at once (team 30 Dec 2026): tick, Mark ticked complete, a warning card, a reason, type CLOSE, then Yes. Stock unchanged
   await p8.evaluate(() => { location.hash = 'orders'; }); await p8.waitForSelector('#woTabs'); await p8.click('[data-wo-f="all"]');
+  const stc8 = JSON.stringify((await S8()).stock);
+  await p8.check('[data-wo-tick="WOMQD001"]'); await p8.check('[data-wo-tick="WOMQD002"]'); await p8.click('#woCloseSel');
+  const ctx = await p8.textContent('.wo-delc');
+  expect('close many: the card shows the nets per step, says stock does not change and skips an order with nothing left', /Mark 1 order complete/.test(ctx) && /5 at Cutting/.test(ctx) && /Stock does not change/.test(ctx) && /Skipped.*WOMQD001/.test(ctx) && !!(await p8.$('#woCmType')));
+  await p8.click('#woCmGo');
+  expect('close many: a reason is needed', /Pick why/.test(await p8.textContent('#woCmMsg')));
+  await p8.selectOption('#woCmWhy', 'Shipped'); await p8.click('#woCmGo');
+  expect('close many: refused until CLOSE is typed', /Type CLOSE/.test(await p8.textContent('#woCmMsg')) && (await S8()).wo.orders.WOMQD002.state !== 'done');
+  await p8.fill('#woCmType', 'close'); await p8.click('#woCmGo');
+  w8 = await S8();
+  expect('close many: the order is done, its 5 nets completed by hand, stock unchanged, one WOCLOSE sent with the reason', w8.wo.orders.WOMQD002.state === 'done' && Object.values(w8.wo.orders.WOMQD002.nets).filter((x) => x.st === 'closed').length === 5 &&
+    JSON.stringify(w8.stock) === stc8 && w8.log.filter((e) => e.type === 'WOCLOSE' && e.order === 'WOMQD002' && e.reason === 'Shipped').length === 1 && !w8.log.some((e) => e.type === 'WOCLOSE' && e.order === 'WOMQD001'));
+  expect('close many: fits the phone', (await p8.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  // delete work orders (owner 23 Nov 2026, v13): see what is in them, a reason, racked nets off stock
   const st8 = (await S8()).stock[WN] || 0;
   await p8.check('[data-wo-tick="WOMQD001"]'); await p8.click('#woDelSel');
   const dtx = await p8.textContent('.wo-delc');
