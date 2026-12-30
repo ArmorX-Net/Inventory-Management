@@ -77,7 +77,7 @@ function get(t) { return JSON.parse(ctx.doGet({ parameter: { t } }).text); }
 
 // ---- sign-in ----
 let r = get('');
-expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 30 && !r.stock && !r.workers);
+expect('no sign-in: doGet gives nothing but the version', !r.ok && r.auth && r.v === 31 && !r.stock && !r.workers);
 r = call({ events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
 expect('no sign-in: a scan is refused', !r.ok && r.auth && sheets.Scans.data.length === 1);
 r = call({ key: 'change-me', events: [{ id: 'x0', type: 'OUT', net: 'DN-185x90-BK', qty: 1 }] });
@@ -135,7 +135,7 @@ const NET = 'DN-185x90-BK', PICK = 'AR-C4-R3';
 
 // old sheets: setup() adds the new Reason column title
 expect('Scans tab has the Reason column', sheets.Scans.data[0][13] === 'Reason');
-expect('doGet says version 30', state().v === 30);
+expect('doGet says version 31', state().v === 31);
 expect('setup installs one daily snapshot trigger', triggers.length === 1 && triggers[0].getHandlerFunction() === 'dailySnapshot' && (ctx.setup(), triggers.length === 1));
 expect('a version 7 sheet: the Put away tab is renamed In boxes, rows kept', (() => {
   sheets['In boxes'].data.push(['AL-C1-R1', 'DN-185x90-BK', '', 3]); sheets['In boxes'].setName('Put away'); ctx.setup();
@@ -396,7 +396,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   r = as(T.token, [{ id: 'rt4', type: 'WORIGHT', badge: 'EMP-07', on: true, days: 182, t: at(0) }]);
   expect('v28: given for 6 months: until 181 days from today', get(T.token).wo.rights.untilIds['EMP-07'] === dk(181));
   const g0 = get(WK);
-  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 30 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
+  expect('everyone reads the open orders with every net; workers get no numbers per person', g0.v === 31 && g0.wo.orders.length === 3 && g0.wo.orders[0].nets.length === 3 && g0.wo.orders[0].nets[0][2] === 'wait' && g0.wo.daily.length === 0 && g0.wo.rights.me === true);
   const C1 = 'WOMQD001-01/3', C2 = 'WOMQD001-02/3', C3 = 'WOMQD001-03/3';
   r = as(WK, [{ id: 'w-r1', type: 'WOSTEP', code: C1, act: 'RECV', from: [0, 'wait'], t: at(0) }]);
   expect('Cutting received: saved', !r.refused.length && netRow(C1)[5] === 'recv' && netRow(C1)[6] === 'EMP-07');
@@ -584,7 +584,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   web.data.push(['02/12/2026', 'Wed, 2 December, 2026', 'Order Received Paid', '#9002', 'Secret Customer', '', 'Window', '116', '112', 'CM', 'GREY', '2', '3', '4690', 'Grey', 'Ready']);
   web.data.push(['', '', '', '', '', '', 'Window', '90', '70', 'cm', 'GREY', '1', '', '3330']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9003', 'Secret Customer', '', 'Door', '150', '150', 'CM', 'GREY', '1', '1', '', '', 'Ready']);
-  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9004', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Hold']);
+  web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9004', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', 'Waiting for customer photo', 'Hold']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9005', 'Secret Customer', '', '', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', 'Ready']);
   web.data.push(['02/12/2026', 'Thu, 3 December, 2026', 'Order Received Paid', '#9006', 'Secret Customer', '', 'Window', '50', '60', 'CM', 'CREAM', '1', '1', '2000', '', '']);
   web.data.push(['02/12/2026', 'Fri, 4 December, 2026', 'Order Received Paid', '#9007', 'Secret Customer', '', 'Door', '200', '90', 'CM', 'Royal Brown', '1', '1', '', '', 'Ready']);
@@ -605,6 +605,7 @@ expect('box recount is for managers: a worker\'s is refused', r.refused.length =
   let cl = cusGet(T.token);
   const cOf = (id) => cl.orders.find((o) => o.id === id);
   expect('v17: Ready rows are listed, Hold is counted, blank Production is left out', cl.ok && cOf('#9001') && cOf('#9002') && !cOf('#9004') && !cOf('#9006') && cl.hold === 1);
+  expect('v31: the held order is listed with its sizes and the seller note as the reason; nothing private', cl.held.length === 1 && cl.held[0].id === '#9004' && cl.held[0].note === 'Waiting for customer photo' && cl.held[0].lines.length === 1 && cl.held[0].lines[0].col === 'CREAM' && cl.held[0].total === 1 && !/Secret|9999/.test(JSON.stringify(cl.held)));
   expect('v17: no name or phone ever leaves the order sheet', !/Secret Customer|9999999999/.test(JSON.stringify(cl)));
   expect('v17: sorted by shipment date (2 Dec first)', cl.orders[0].ship.indexOf('2 December') >= 0);
   expect('v17: a window order with 2 sizes: units, velcro and quantities read', cOf('#9002').problems.length === 0 && cOf('#9002').total === 3 && cOf('#9002').lines[1].unit === 'CM' && cOf('#9002').lines[0].vel === '4690');

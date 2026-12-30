@@ -474,7 +474,7 @@ const STEPS = [
       custom: { cw: 1, subs: [Object.assign({ src: 'Website Orders', id: '#9100', key: '9100', off: 0, n0: 1, rep: 0, ship: 'Sat, 5 December, 2026', rows: [50] }, code === '9100001' ? {} : { top: 2, ch: 1, chs: { 9100002: 1 }, nos: { 9100002: 1 }, old: { 9100001: '9100002' } })] },
       nets: [[1, step, st, 'EMP-00', '2026-12-05T11:00:00.000Z', '', 1, 0, ['EMP-00', '', '', '', ''], '', code === '9100001' ? W1 : W2, '', '#9100', code]] });
     let changed = false, sent = null, posted = [];
-    const custom = { ok: true, v: 20, admin: false, hold: 0, sent: 0, tabErr: [], tabs: ['Website Orders'], orders: [
+    const custom = { ok: true, v: 31, admin: false, hold: 1, held: [{ tab: 'Website Orders', row: 60, id: '#9200', ship: 'Mon, 7 December, 2026', total: 2, note: 'Waiting for customer photo', lines: [{ row: 60, door: false, h: '90', w: '60', unit: 'CM', col: 'WHITE', royal: false, qty: 2, vel: '3130' }] }], sent: 0, tabErr: [], tabs: ['Website Orders'], orders: [
       { tab: 'Website Orders', row: 50, id: '#9100', key: '9100', rep: 0, ship: 'Sat, 5 December, 2026', total: 1, lines: [{ row: 50, door: false, h: '104', w: '80', unit: 'CM', col: 'BLACK', royal: false, qty: 1, vel: '3000' }], problems: [],
         change: { cw: 'CW005', ch: 1, changed: [{ code: '9100001', no: 1, was: W1, now: W2, st: 'wait' }], added: [], fewer: 0, ship: null, problems: [], diff: true } },
       { tab: 'Website Orders', row: 51, id: '#9101', key: '9101', rep: 0, ship: 'Sun, 6 December, 2026', total: 1, lines: [{ row: 51, door: false, h: '98', w: '78', unit: 'CM', col: 'BLACK', royal: false, qty: 1, vel: '3000' }], problems: [],
@@ -502,6 +502,13 @@ const STEPS = [
     await pc.click('[data-wo-tab="cus"]'); await pc.waitForSelector('[data-cus-chg]'); // the button reads the order sheet straight away
     const cc = await pc.textContent('#cusBox');
     expect('v20 app: a changed order shows Change CH1, what changed and Make new labels', /Change CH1/.test(cc) && /#9100/.test(cc) && /H 100 × W 80[\s\S]*H 104 × W 80/.test(cc) && /1 changed/.test(cc));
+    // team ask 30 Dec 2026 (v31): "1 on hold" opens the held orders with the seller note as the reason
+    await pc.click('#cusHold'); await pc.waitForSelector('#holdPop');
+    const hp = await pc.textContent('#holdPop');
+    expect('v31 app: tapping "1 on hold" lists the held order, ship date, size and why (seller note)', /#9200/.test(hp) && /7 Dec/.test(hp) && /H 90 × W 60 CM · White/.test(hp) && /Why:\s*Waiting for customer photo/.test(hp));
+    expect('v31 app: the held list fits the phone', (await pc.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await pc.click('#holdPop [data-hx]');
+    expect('v31 app: Close shuts the held list', !(await pc.$('#holdPop')));
     expect('v20 app: the card says when to write Change and when Replacement, each with an "i"', /changed size, colour or date: write Change[\s\S]*make again: write Replacement/.test(await pc.textContent('#cusCard')) && !!(await pc.$('#cusCard [data-tip="CUSCHANGE"]')) && !!(await pc.$('#cusCard [data-tip="CUSREPL"]')));
     await pc.click('#cusCard .cus-how [data-tip="CUSREPL"]');
     expect('v20 app: the Replacement "i" says it is not for a size or colour change and the first net stays', /Not for a size or colour change[\s\S]*first net and its label stay/.test(await pc.textContent('#tipPop, .tip-pop, body')));
@@ -797,7 +804,7 @@ const STEPS = [
   await ask('210 100 black');
   expect('help: a size shows its boxes', /Size 210x100 Black/.test(await p6.textContent('#hOut summary')) && /AR-C1-R3/.test(await p6.textContent('#hOut details')));
   expect('help: nonsense says no answer found', (await ask('zzqq')).length === 0 && /No answer found/.test(await p6.textContent('#hOut')));
-  expect('help shows the app version on this phone', /app version 30\.\d+/.test(await p6.textContent('#hVer')));
+  expect('help shows the app version on this phone', /app version 31\.\d+/.test(await p6.textContent('#hVer')));
   await p6.evaluate(() => { window.ARMORX_TEST_LATEST = '99.1'; location.hash = '#scan'; return true; }).then(() => p6.evaluate(() => { location.hash = '#help'; }));
   await p6.waitForSelector('#hUpd');
   expect('help: a newer app shows Update now', /newer app is ready: version 99\.1/.test(await p6.textContent('#hVer')));
@@ -1140,11 +1147,17 @@ const STEPS = [
   expect('Print on an order with door and window nets asks Both, Doors or Windows (with counts), nothing printed yet', pk9.length === 4 && /Both3 labels/.test(pk9[0]) && /Doors1 door label/.test(pk9[1]) && /Windows2 window labels/.test(pk9[2]) && !(await p9.$$('#print-area .lbl-cus')).length);
   await p9.click('#kindAsk [data-pk="door"]');
   const dl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
-  expect('Doors prints only the door label', dl9.length === 1 && /DOOR NET/.test(dl9[0]) && !(await p9.$('#kindAsk')));
-  await p9.click('#woPrAll'); await p9.click('#kindAsk [data-pk="win"]');
+  expect('Doors prints only the door label', dl9.length === 1 && /DOOR NET/.test(dl9[0]));
+  // team ask 30 Dec 2026: the pop-up stays open after Doors, marked printed, so Windows is one more tap; Done closes it
+  expect('after Doors the pop-up stays open: Doors marked printed, Cancel is now Done', !!(await p9.$('#kindAsk')) && /Printed/.test(await p9.textContent('#kindAsk [data-pk="door"]')) && (await p9.textContent('#kindAsk .pop-x')) === 'Done');
+  await p9.click('#kindAsk [data-pk="win"]');
   const wl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => e.textContent));
   expect('Windows prints only the 2 window labels, in their usual order', wl9.length === 2 && wl9.every((t) => /CUSTOM WINDOW NET/.test(t)) && /1[/]3/.test(wl9[0]) && /2[/]3/.test(wl9[1]));
+  expect('after Windows too the pop-up stays until Done', !!(await p9.$('#kindAsk')) && /Printed/.test(await p9.textContent('#kindAsk [data-pk="win"]')));
+  await p9.click('#kindAsk .pop-x');
+  expect('Done closes the pop-up', !(await p9.$('#kindAsk')));
   await p9.click('#woPrAll'); await p9.click('#kindAsk [data-pk="both"]');
+  expect('Both prints everything and closes the pop-up', !(await p9.$('#kindAsk')));
   expect('custom labels print straight on the Small roll (no Large)', !(await p9.$('#lblAsk')) && (await p9.getAttribute('#print-area', 'class')) === 'lbl-S');
   const cl9 = await p9.$$eval('#print-area .lbl-cus', (l) => l.map((e) => ({ t: e.textContent, bars: !!e.querySelector('svg.bc rect, svg.bc path'), fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 })));
   expect('3 custom labels: title, order number, net number, size with unit, colour, ship date, velcro for windows', cl9.length === 3 && /CUSTOM WINDOW NET/.test(cl9[0].t) && /#6128/.test(cl9[0].t) && /1\/3/.test(cl9[0].t) && /H 116 × W 112 CM · GREY/.test(cl9[0].t) && /3 Dec/.test(cl9[0].t) && !/031226/.test(cl9[0].t) && !/Ship|Velcro/.test(cl9[0].t) && /4690/.test(cl9[0].t) && cl9.every((x) => x.bars));

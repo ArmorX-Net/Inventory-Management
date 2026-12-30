@@ -519,6 +519,7 @@ tr.odd td{background:var(--soft-warn)}
 .lbl-ask-b{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .lbl-ask-b .btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px;min-height:72px;font-size:1.1rem}
 .lbl-ask-b .btn span{font-size:.85rem;font-weight:400}
+.lbl-ask-b .btn.lbl-done{border-style:dashed;opacity:.75}
 .pdf-go{display:flex;flex-direction:column;align-items:center;gap:2px;padding:16px 8px;min-height:72px;font-size:1.15rem}.pdf-go span{font-size:.85rem;font-weight:400}
 .pdf-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}.pdf-row .btn{min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center}
 @media print{
