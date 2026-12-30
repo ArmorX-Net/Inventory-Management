@@ -192,6 +192,8 @@ window.HELP_QA = [
     a: 'Open the order on <b>Work orders</b> (tap its number). Its buttons stay at the top while you scroll. A big order shows its nets after <b>Show the … nets</b>.<ul><li><b>All 20 received / All 20 done</b>: does that step for every net waiting there. Pick who did it first, so the nets count for that person.</li><li><b>Change</b>: puts one net at any step, or rejected, with a reason.</li><li><b>Reprint</b>: a new label; the old one stops working.</li><li><b>Due</b>: change it any time. Late orders are marked <b>Late</b>.</li></ul>' },
   { t: 'Work orders', q: 'The nets were made without scanning. How do I finish the order? (managers)', k: 'mark complete finish close incomplete open order made by hand manual stock entered without scan done',
     a: 'Open the order on <b>Work orders</b> (tap its number) and tap <b>Mark complete</b>, pick why, then <b>Yes, mark complete</b>. Every net still in production shows <b>Completed by hand</b> and the order moves to <b>Finished</b>. <b>Stock does not change</b>: put the nets in with <b>IN</b> or a count. To bring one net back, tap <b>Change</b> next to it.' },
+  { t: 'Work orders', q: 'How do I close many work orders at once? (managers)', k: 'close many orders bulk mark ticked complete several all shipped stocked finish together one tap',
+    a: 'On <b>Work orders</b> → <b>Orders</b>, tick the orders (the box at the top ticks every order shown), then tap <b>Mark ticked complete</b>. A card shows how many nets are still at each step and which nets are <b>not in stock yet</b>. Nets already <b>Ready</b> are marked shipped only if you tick that box. Pick why, type <b>CLOSE</b>, then tap <b>Yes, close …</b>. Each order is closed like <b>Mark complete</b>: <b>stock does not change</b>, so put rack nets in with <b>IN</b> if that is not done.' },
   { t: 'Work orders', q: 'Where do I see who did what? (managers)', k: 'production numbers productivity who did what per person per step bottleneck download month salary',
     a: 'Open <b>Production</b>: nets done per person and step (today, yesterday, 7 or 30 days), average minutes per net, rejects and rework, where nets pile up, late orders and on-time %. <b>Download month</b> gives an Excel file. Workers do not see these numbers.' },
 
@@ -391,6 +393,10 @@ window.HELP_TIPS = {
     ['What', 'Lets one person make work orders and print all labels (Setup labels too).'],
     ['What you do', 'Pick the person, tap <b>Today</b>, <b>7 days</b>, <b>1 month</b> or <b>6 months</b>.'],
     ['Ends', 'After the last day. Or tap <b>take back</b> any time.']] },
+  WOCLOSEM: { h: 'Mark ticked complete', more: 'How do I close many work orders at once? (managers)', lines: [
+    ['Tick', 'Tick the orders in the list first. Only those are closed.'],
+    ['Check', 'You see the nets per step and which are not in stock yet. Stock does not change.'],
+    ['Confirm', 'Pick why and type CLOSE. Nothing closes without Yes.']] },
   WODELS: { h: 'Delete ticked or Clear all', more: 'How do I make work orders and print labels? (managers)', lines: [
     ['Delete ticked', 'Tick the orders in the list first. Only those are deleted.'],
     ['Clear all', 'Every work order goes. Type DELETE to confirm.'],
